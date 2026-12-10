@@ -1,8 +1,12 @@
 <div align="center">
 
-# Rentify
+<img src="assets/banner.svg" alt="Rentify - Rent Everything. Anytime." width="100%" />
 
-**A modern full-stack product rental platform where owners list products and customers rent them by day, week, or month.**
+<br />
+
+**Rent Everything. Anytime.**
+
+A modern full-stack product rental platform where owners list products and customers rent them by day, week, or month.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
@@ -11,6 +15,10 @@
 [![MongoDB](https://img.shields.io/badge/MongoDB-6-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
 
 [Features](#features) · [Tech Stack](#tech-stack) · [Getting Started](#getting-started) · [API](#api-endpoints) · [Security](#security) · [Contributing](#contributing)
+
+<br />
+
+<img src="assets/snowfall.svg" alt="snowfall" width="100%" />
 
 </div>
 
@@ -38,16 +46,18 @@
 
 ## About the Project
 
-**Rentify** is a full-stack rental marketplace where product owners can list items
-for rent and customers can book them on a daily, weekly, or monthly basis.
+**Rentify** is a full-stack rental marketplace built on one simple idea: **rent everything**.
 
-Whether it is cameras, bikes, tools, furniture, or event equipment, Rentify makes
-renting simple, secure, and affordable.
+From cameras, bikes, tools, and furniture to event equipment, electronics, and appliances, Rentify
+lets product owners list anything they own and lets customers rent it on a daily, weekly, or
+monthly basis. Renting should be as easy as buying, and Rentify makes it simple, secure, and
+affordable.
 
 ### Why Rentify
 
 | Benefit | Description |
 |---------|-------------|
+| **Rent everything** | List and rent any product, from tools to furniture to event gear |
 | **Save money** | Rent instead of buying rarely-used items |
 | **Eco-friendly** | Share resources and reduce waste |
 | **Secure** | Verified users, secure payments, and rental agreements |
@@ -59,7 +69,7 @@ renting simple, secure, and affordable.
 
 ### For Customers
 
-- Search and filter products by category, location, price, and availability
+- Search and filter **any product** by category, location, price, and availability
 - Real-time availability calendar
 - Secure online payments (Stripe / Razorpay)
 - Ratings and reviews
@@ -68,7 +78,7 @@ renting simple, secure, and affordable.
 
 ### For Product Owners
 
-- List products with images, description, and pricing
+- List **anything you own** with images, description, and pricing
 - Manage availability and bookings
 - Earnings dashboard
 - Rental analytics
@@ -132,8 +142,6 @@ Ensure the following are installed on your machine:
 
 4. **Configure environment variables**
 
-   Copy the example files and update the values:
-
    ```bash
    cp backend/.env.example backend/.env
    cp frontend/.env.example frontend/.env.local
@@ -157,7 +165,7 @@ cd frontend
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](http://localhost:3000) and start renting everything.
 
 ---
 
@@ -193,6 +201,9 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ```
 rentify/
+├── assets/                  # Banner and animated SVG assets
+│   ├── banner.svg
+│   └── snowfall.svg
 ├── backend/
 │   ├── src/
 │   │   ├── config/          # Database, Cloudinary, environment config
@@ -239,11 +250,11 @@ rentify/
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/products` | List all products |
+| `GET` | `/api/products` | List all rentable products |
 | `GET` | `/api/products/:id` | Get a product by ID |
-| `POST` | `/api/products` | Create a product (owner only) |
+| `POST` | `/api/products` | List a new product for rent (owner only) |
 | `PUT` | `/api/products/:id` | Update a product (owner only) |
-| `DELETE` | `/api/products/:id` | Delete a product (owner only) |
+| `DELETE` | `/api/products/:id` | Remove a product (owner only) |
 
 ### Rentals
 
@@ -319,7 +330,7 @@ const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
 ## Roadmap
 
 - [x] User authentication (JWT)
-- [x] Product listing and search
+- [x] Product listing and search (rent everything)
 - [x] Booking and availability calendar
 - [ ] Payment integration
 - [ ] Email and SMS notifications
@@ -377,6 +388,10 @@ Project Link: [https://github.com/your-username/rentify](https://github.com/your
 ---
 
 <div align="center">
+
+<img src="assets/snowfall.svg" alt="snowfall" width="100%" />
+
+**Rentify - Rent Everything. Anytime.**
 
 If you find this project useful, please consider giving it a star.
 

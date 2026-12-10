@@ -1,15 +1,55 @@
 # Contributing to Rentify
 
-Thanks for your interest in contributing!
+Thank you for your interest in contributing. This document outlines the process.
 
-## Getting started
+## Code of Conduct
 
-1. Fork the repository and create a branch for your change.
-2. Install dependencies in the relevant app directory with `npm install`.
-3. Copy `.env.example` to `.env` and configure local values.
-4. Keep changes focused and add or update tests when applicable.
-5. Run the relevant checks before opening a pull request.
+Be respectful, constructive, and inclusive. Harassment or abusive behavior will not be tolerated.
 
-## Pull requests
+## How to Contribute
 
-Please describe the change, include steps to verify it, and call out any configuration or data-model changes. Do not commit secrets, local environment files, or generated build output.
+1. Fork the repository.
+2. Clone your fork:
+
+   ```bash
+   git clone https://github.com/vibhut-iitm/rentify.git
+   cd rentify
+   ```
+3. Create a feature branch:
+
+   ```bash
+   git checkout -b feature/your-feature-name
+   ```
+4. Make your changes and test them locally.
+5. Commit with a clear message:
+
+   ```bash
+   git commit -m "feat: add your feature description"
+   ```
+6. Push and open a Pull Request:
+
+   ```bash
+   git push origin feature/your-feature-name
+   ```
+
+## Commit Message Convention
+
+| Prefix | Use |
+|--------|-----|
+| `feat:` | New feature |
+| `fix:` | Bug fix |
+| `docs:` | Documentation |
+| `refactor:` | Code refactor |
+| `test:` | Tests |
+| `chore:` | Maintenance |
+
+## Pull Request Guidelines
+
+- Describe what changed and why.
+- Reference related issues.
+- Keep PRs focused on one change.
+- Ensure all checks pass.
+
+## Reporting Issues
+
+Use the issue tracker and include steps to reproduce, expected versus actual behavior, and environment details (OS, Node version, browser).

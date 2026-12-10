@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="Rentify - Rent Everything. Anytime." width="100%" />
+<img src="https://imgs.search.brave.com/G0XEmeR5yNbN-R9qX71ueN4hQ85y8sURwQq9aPNi8l0/rs:fit:860:0:0:0/g:ce/aHR0cHM6Ly90My5m/dGNkbi5uZXQvanBn/LzA2LzU4LzM4LzY2/LzM2MF9GXzY1ODM4/NjYxNV9yOTVFRU9V/dnNwcDRvbmtqMndY/aVNOMHNETHNCQmZj/di5qcGc" alt="Rentify - Rent Everything. Anytime." width="100%" />
 
 <br />
 

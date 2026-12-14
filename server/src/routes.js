@@ -178,12 +178,12 @@ router.post("/auth/login", async (req, res) => {
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.errors[0].message });
-  const identifier = parsed.data.identifier ?? parsed.data.username ?? parsed.data.email;
+  const identifier = (parsed.data.identifier ?? parsed.data.username ?? parsed.data.email).toLowerCase();
   const user = await prisma.user.findFirst({
     where: {
       OR: [
-        { username: { equals: identifier, mode: "insensitive" } },
-        { email: { equals: identifier, mode: "insensitive" } }
+        { username: identifier },
+        { email: identifier }
       ]
     }
   });

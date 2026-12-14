@@ -143,6 +143,9 @@ test("sign in accepts a username or email identifier", async () => {
     await request(app).post("/api/auth/login")
       .send({ username: username.toUpperCase(), password })
       .expect(200);
+    await request(app).post("/api/auth/login")
+      .send({ email: email.toUpperCase(), password })
+      .expect(200);
     await request(app).post("/api/auth/register").send({
       fullName: "Duplicate Username",
       username: username.toUpperCase(),

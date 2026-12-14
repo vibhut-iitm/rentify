@@ -1,8 +1,13 @@
 import jwt from "jsonwebtoken";
 import { prisma } from "./db.js";
 
+export const ACCESS_TOKEN_LIFETIME_SECONDS = 10 * 60;
+export const ACCESS_TOKEN_COOKIE_MAX_AGE_MS = ACCESS_TOKEN_LIFETIME_SECONDS * 1000;
+
 export function signAccessToken(user) {
-  return jwt.sign({ sub: user.id, role: user.role || "TENANT" }, process.env.JWT_ACCESS_SECRET, { expiresIn: "15m" });
+  return jwt.sign({ sub: user.id, role: user.role || "TENANT" }, process.env.JWT_ACCESS_SECRET, {
+    expiresIn: ACCESS_TOKEN_LIFETIME_SECONDS
+  });
 }
 
 export function signRefreshToken(user) {

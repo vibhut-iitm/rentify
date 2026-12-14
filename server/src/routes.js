@@ -10,7 +10,15 @@ import multer from "multer";
 import PDFDocument from "pdfkit";
 import { z } from "zod";
 import { prisma } from "./db.js";
-import { requireAuth, requireRole, requireVerified, signAccessToken, signRefreshToken } from "./auth.js";
+import {
+  ACCESS_TOKEN_COOKIE_MAX_AGE_MS,
+  ACCESS_TOKEN_LIFETIME_SECONDS,
+  requireAuth,
+  requireRole,
+  requireVerified,
+  signAccessToken,
+  signRefreshToken
+} from "./auth.js";
 import { applyLateFees } from "./lateFeeEngine.js";
 
 export const router = Router();
@@ -182,16 +190,25 @@ router.post("/auth/login", async (req, res) => {
   if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
     return res.status(401).json({ error: "Invalid username/email or password" });
   }
-  res.cookie("accessToken", signAccessToken(user), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 15 * 60 * 1000 });
-  res.cookie("refreshToken", signRefreshToken(user), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 7 * 24 * 60 * 60 * 1000 });
+  const sameSite = process.env.NODE_ENV === "production" ? "none" : "lax";
+  res.cookie("accessToken", signAccessToken(user), {
+    httpOnly: true,
+    sameSite,
+    secure: process.env.NODE_ENV === "production",
+    maxAge: ACCESS_TOKEN_COOKIE_MAX_AGE_MS
+  });
+  res.cookie("refreshToken", signRefreshToken(user), { httpOnly: true, sameSite, secure: process.env.NODE_ENV === "production", maxAge: 7 * 24 * 60 * 60 * 1000 });
   res.json({ user: await userContext(user) });
 });
 
 router.post("/auth/refresh", (req, res) => {
   try {
     const payload = jwt.verify(req.cookies?.refreshToken, process.env.JWT_REFRESH_SECRET);
-    res.cookie("accessToken", jwt.sign({ sub: payload.sub }, process.env.JWT_ACCESS_SECRET, { expiresIn: "15m" }), {
-      httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 15 * 60 * 1000
+    res.cookie("accessToken", jwt.sign({ sub: payload.sub }, process.env.JWT_ACCESS_SECRET, {
+      expiresIn: ACCESS_TOKEN_LIFETIME_SECONDS
+    }), {
+      httpOnly: true, sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      secure: process.env.NODE_ENV === "production", maxAge: ACCESS_TOKEN_COOKIE_MAX_AGE_MS
     });
     res.json({ success: true });
   } catch {

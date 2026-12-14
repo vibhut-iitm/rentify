@@ -50,6 +50,16 @@ Only run this against a disposable database: the seed script deletes all existin
 npm run db:seed
 ```
 
+For non-destructive sample accounts, use the separate opt-in command below. It creates five demo tenant accounts and three demo landlord accounts with sample listings and flats; existing records are not deleted. The configured password is shared by those accounts, so use this only with a development database and never use `admin@123` in production.
+
+```powershell
+$env:DEMO_ACCOUNT_PASSWORD = "admin@123"
+npm run demo:seed -w server
+Remove-Item Env:\DEMO_ACCOUNT_PASSWORD
+```
+
+Tenant logins are `demo.tenant01@rentify.test` through `demo.tenant05@rentify.test`. Landlord logins are `demo.landlord01@rentify.test` through `demo.landlord03@rentify.test`.
+
 ## KYC review
 
 Tenant accounts submit an identity document from the Tenant workspace. Platform admins can review, approve, or reject KYC requests directly in the Admin Dashboard; a separate KYC admin account is not needed. Sign in with the administrator account and open `/admin` to review submitted documents. Uploaded files are stored under `server/private-uploads/` and are excluded from Git.

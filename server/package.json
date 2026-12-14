@@ -9,6 +9,7 @@
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
     "db:seed": "prisma db seed",
+    "demo:seed": "node scripts/seed-demo-accounts.cjs",
     "admin:create": "node scripts/create-platform-admin.cjs",
     "test": "node --test"
   },

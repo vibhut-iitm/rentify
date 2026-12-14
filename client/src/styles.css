@@ -323,6 +323,42 @@ button, a { transition: .18s ease; }
 .admin-bill-table th { color: #64748b; font-size: 11px; }
 .admin-bill-table td small { display: block; margin-top: 3px; color: #64748b; white-space: normal; }
 .admin-bill-table .status-pill { display: inline-block; }
+.admin-landlord-actions, .admin-landlord-toolbar { display: flex; align-items: end; gap: 10px; }
+.admin-landlord-actions { flex-wrap: wrap; }
+.admin-landlord-actions .secondary-button, .admin-landlord-toolbar .secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; text-decoration: none; }
+.admin-landlords-intro { margin: -8px 0 20px; color: #64748b; }
+.admin-landlord-toolbar { margin-bottom: 20px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: white; }
+.admin-landlord-toolbar label { display: grid; flex: 1; gap: 6px; min-width: 180px; }
+.admin-landlord-toolbar label > span { display: flex; align-items: center; gap: 5px; color: #475569; font-size: 12px; font-weight: 700; }
+.admin-landlord-toolbar input, .admin-landlord-toolbar select { width: 100%; min-height: 40px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; background: white; }
+.admin-landlord-list { display: grid; gap: 18px; }
+.admin-landlord-card, .admin-property-card { display: grid; gap: 14px; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px; background: white; }
+.admin-landlord-header, .admin-property-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.admin-landlord-header h2, .admin-property-header h3, .admin-property-header h4 { margin: 0; }
+.admin-landlord-header p { margin: 5px 0; color: #475569; }
+.admin-landlord-header small { color: #64748b; }
+.admin-property-card { gap: 12px; background: #f8fafc; }
+.admin-property-description { margin: 0; color: #475569; }
+.admin-property-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.admin-property-facts > span { display: grid; min-width: 0; gap: 4px; }
+.admin-property-facts small { color: #64748b; font-size: 11px; }
+.admin-property-facts b { font-size: 13px; overflow-wrap: anywhere; }
+.admin-flat-details { display: grid; gap: 12px; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+.admin-flat-wide { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+  .admin-landlord-toolbar { align-items: stretch; flex-direction: column; }
+  .admin-landlord-toolbar label { min-width: 0; }
+  .admin-landlord-actions { width: 100%; }
+  .admin-landlord-actions > * { flex: 1; }
+  .admin-property-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media print {
+  .navbar, .category-ribbon, .admin-landlord-actions, .admin-landlord-toolbar, .admin-kyc-heading, .kyc-request-list { display: none !important; }
+  .admin-landlords { max-width: none; padding: 0; }
+  .admin-landlord-card, .admin-property-card { break-inside: avoid; box-shadow: none; }
+  .admin-landlord-list { gap: 8px; }
+  body { background: white; }
+}
 @media (max-width: 760px) {
   .marketplace-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .listing-detail-header { grid-template-columns: 1fr; }
@@ -342,4 +378,188 @@ button, a { transition: .18s ease; }
 @media (prefers-reduced-motion: reduce) {
   .auth-background-video { display: none; }
   .auth-page { background: linear-gradient(135deg, #0f172a, #1e3a5f); }
+}
+
+.navbar {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr) auto;
+  gap: clamp(12px, 2vw, 28px);
+  min-height: 74px;
+  height: auto;
+  padding: 10px clamp(16px, 3vw, 40px);
+}
+.brand { flex: 0 0 124px; }
+.navbar-center { grid-column: 2; grid-row: 1; width: 100%; align-items: center; flex-direction: row; gap: clamp(10px, 1.5vw, 20px); }
+.navbar-actions { grid-column: 3; grid-row: 1; }
+.search { flex: 1 1 260px; width: 100%; min-width: 180px; max-width: 380px; }
+.workspace { position: static; transform: none; flex: 0 0 auto; margin-left: auto; }
+.navbar-menu-toggle { display: none; }
+.profile { min-height: 44px; cursor: pointer; text-decoration: none; }
+.navbar-user { min-width: 0; display: flex; align-items: center; gap: 8px; color: white; }
+.navbar-user span { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.navbar-user b { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.navbar-user small { color: #94a3b8; }
+.logout-button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(255,255,255,.22);
+  border-radius: 10px;
+  padding: 9px 13px;
+  background: rgba(255,255,255,.1);
+  color: white;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.logout-button:hover, .logout-button:focus-visible { background: rgba(255,255,255,.2); }
+.logout-button:focus-visible { outline: 2px solid #bfdbfe; outline-offset: 2px; }
+.navbar-logout-error { margin: 0; border-radius: 0; text-align: center; }
+.category-ribbon { justify-content: flex-start; }
+.section-heading { gap: 14px; }
+.section-heading h2 { margin: 0; }
+.dashboard, .marketplace { min-width: 0; }
+img, video { max-width: 100%; }
+input, select, textarea, button { max-width: 100%; }
+
+@media (max-width: 1200px) {
+  .location { display: none; }
+  .navbar-center { gap: 10px; }
+  .workspace { gap: 2px; padding: 3px; }
+  .workspace a { padding: 8px; font-size: 12px; }
+}
+
+@media (max-width: 900px) {
+  .navbar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 12px;
+    row-gap: 0;
+    padding: 8px 18px;
+  }
+  .brand { grid-column: 1; grid-row: 1; }
+  .navbar-menu-toggle {
+    grid-column: 2;
+    grid-row: 1;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(255,255,255,.2);
+    border-radius: 10px;
+    background: rgba(255,255,255,.08);
+    color: white;
+    cursor: pointer;
+  }
+  .navbar-menu-toggle:hover, .navbar-menu-toggle:focus-visible { background: rgba(255,255,255,.16); }
+  .navbar-actions { grid-column: 3; grid-row: 1; }
+  .navbar-user span { display: none; }
+  .navbar-center {
+    display: none;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 14px 0 8px;
+    border-top: 1px solid rgba(255,255,255,.14);
+  }
+  .navbar-center.is-open { display: flex; }
+  .location { display: flex; min-height: 44px; }
+  .location select { max-width: none; }
+  .search { order: 0; flex: 0 0 44px; width: 100%; min-width: 0; max-width: none; }
+  .workspace {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    margin: 0;
+    border-radius: 12px;
+  }
+  .workspace a { padding: 10px 12px; font-size: 14px; }
+  .listing-grid, .bento-grid, .property-grid, .flat-grid, .member-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flat-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .category-ribbon { min-height: 48px; padding: 0 14px; justify-content: flex-start; gap: 4px; }
+  .category-ribbon button { padding: 8px 10px; font-size: 13px; }
+  .category-ribbon a { flex: 0 0 auto; margin-left: 4px; }
+  .marketplace, .dashboard { padding: 22px 18px 56px; }
+  .dashboard-heading { align-items: flex-start; gap: 14px; }
+  .dashboard-heading h1 { font-size: clamp(26px, 6vw, 34px); line-height: 1.15; }
+  .hero { padding: clamp(24px, 6vw, 36px); gap: 20px; }
+  .hero h1 { font-size: clamp(30px, 7vw, 40px); }
+  .hero-visual { flex-basis: 180px; }
+  .marketplace-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .property-meta { gap: 18px; }
+  .flat-billing-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flat-billing-actions .primary-button, .flat-billing-actions .secondary-button { width: 100%; min-height: 44px; }
+  .tenant-room-grid { grid-template-columns: 1fr; }
+  .join-room-card { grid-template-columns: 1fr; padding: 16px; }
+  .join-room-card form { grid-template-columns: minmax(0, 1fr); }
+  .join-room-card form button { width: 100%; }
+  .admin-details-modal { padding: 18px; }
+  .modal-backdrop { padding: 12px; }
+  .modal-panel { max-height: calc(100dvh - 24px); }
+}
+
+@media (max-width: 560px) {
+  .navbar { padding: 7px 12px; column-gap: 8px; }
+  .brand, .brand img { width: 110px; }
+  .navbar-actions { gap: 4px; }
+  .profile { gap: 0; padding: 8px; }
+  .profile span { display: none; }
+  .logout-button { min-height: 42px; padding: 8px 10px; }
+  .category-ribbon { padding: 0 12px; }
+  .category-ribbon a { padding: 8px 10px; font-size: 12px; }
+  .marketplace, .dashboard { padding: 18px 14px 44px; }
+  .hero { border-radius: 14px; padding: 24px 20px; }
+  .hero p { line-height: 1.55; }
+  .hero-visual { height: 160px; flex-basis: 160px; }
+  .listing-grid, .bento-grid, .property-grid, .flat-grid, .member-grid { grid-template-columns: minmax(0, 1fr); }
+  .metric-grid, .marketplace-filters, .pay-grid, .listing-detail-facts, .flat-facts, .admin-detail-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard-heading { flex-direction: column; }
+  .dashboard-heading > .primary-button { width: 100%; }
+  .section-heading { align-items: flex-start; }
+  .section-heading h2 { font-size: 20px; }
+  .listing-detail-card { padding: 18px 14px; }
+  .listing-detail-header { gap: 14px; }
+  .listing-detail-header h1 { font-size: 25px; overflow-wrap: anywhere; }
+  .listing-detail-header p { align-items: flex-start; overflow-wrap: anywhere; }
+  .listing-join-section { padding: 14px; }
+  .listing-join-section form { grid-template-columns: minmax(0, 1fr); }
+  .listing-join-section form button, .listing-join-section > button { width: 100%; }
+  .flat-summary, .panel, .pay-card, .kyc-card { padding: 16px; }
+  .flat-billing-actions { grid-template-columns: minmax(0, 1fr); }
+  .flat-facts { gap: 12px; }
+  .tenant-bill-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .tenant-bill-row > :last-child { grid-column: 1 / -1; justify-self: start; }
+  .tenant-bill-row > strong { white-space: nowrap; }
+  .member-actions { grid-template-columns: minmax(0, 1fr); }
+  .member-actions > button { width: 100%; min-height: 44px; }
+  .kyc-request-header { flex-direction: column; }
+  .kyc-request-card dl { grid-template-columns: minmax(0, 1fr); }
+  .admin-metric-card { padding: 14px; }
+  .admin-metric-card strong { font-size: 16px; overflow-wrap: anywhere; }
+  .modal-backdrop { align-items: end; padding: 0; }
+  .modal-panel { width: 100%; max-height: 90dvh; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
+  .ledger-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 10px; }
+  .room-code-box span { font-size: 18px; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .auth-navbar { height: 64px; padding: 0 12px; }
+  .auth-page { min-height: calc(100dvh - 64px); padding: 18px 12px; }
+  .auth-card { padding: 26px 20px; border-radius: 18px; gap: 18px; }
+}
+
+@media (max-width: 360px) {
+  .metric-grid, .marketplace-filters, .pay-grid, .listing-detail-facts, .flat-facts, .admin-detail-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .split-editor-head, .split-editor-row { grid-template-columns: minmax(0, 1fr) 78px 78px; gap: 4px; }
 }

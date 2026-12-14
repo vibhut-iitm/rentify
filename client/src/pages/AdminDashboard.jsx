@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { Building2, Check, ExternalLink, Users, Wallet, X } from "lucide-react";
-import { api } from "../api";
+import { Building2, Check, ExternalLink, Home, Users, Wallet, X } from "lucide-react";
+import { api, apiUrl } from "../api";
+import { useNavigate } from "react-router-dom";
 
 export default function AdminDashboard() {
+  const navigate = useNavigate();
   const [requests, setRequests] = useState([]);
   const [summary, setSummary] = useState(null);
   const [detailView, setDetailView] = useState(null);
@@ -64,6 +66,15 @@ export default function AdminDashboard() {
       {error && <div className="alert">{error}</div>}
       {message && <div className="success">{message}</div>}
       <section className="metric-grid admin-metrics" aria-label="Platform totals">
+        <button className="admin-metric-card" type="button" onClick={() => navigate("/admin/landlords")}>
+          <Users /><span>Landlord Accounts</span><strong>{summary ? summary.totalLandlordAccounts.toLocaleString("en-IN") : "—"}</strong><small>View landlords and properties</small>
+        </button>
+        <button className="admin-metric-card" type="button" onClick={() => navigate("/admin/landlords")}>
+          <Home /><span>Property Listings</span><strong>{summary ? summary.totalListings.toLocaleString("en-IN") : "—"}</strong><small>View all listed properties</small>
+        </button>
+        <button className="admin-metric-card" type="button" onClick={() => openDetails("tenants", "Tenant Accounts")}>
+          <Users /><span>Tenant Accounts</span><strong>{summary ? summary.totalTenantAccounts.toLocaleString("en-IN") : "—"}</strong><small>View tenant account details</small>
+        </button>
         <button className="admin-metric-card" type="button" onClick={() => openDetails("rooms", "All Rooms Created")}>
           <Building2 /><span>Total Rooms Created</span><strong>{summary ? summary.totalRoomsCreated.toLocaleString("en-IN") : "—"}</strong><small>View room details</small>
         </button>
@@ -93,7 +104,7 @@ export default function AdminDashboard() {
               <div><dt>Document number</dt><dd>{request.kycDocNumber || "Not provided"}</dd></div>
               <div><dt>Submitted</dt><dd>{new Date(request.updatedAt).toLocaleString("en-IN")}</dd></div>
             </dl>
-            <a className="document-link" href={`/api/admin/kyc-requests/${request.id}/document`} target="_blank" rel="noreferrer">
+            <a className="document-link" href={apiUrl(`/admin/kyc-requests/${request.id}/document`)} target="_blank" rel="noreferrer">
               View submitted document <ExternalLink size={15} />
             </a>
             <div className="member-actions">
@@ -149,6 +160,27 @@ export default function AdminDashboard() {
                       <span><small>Joined</small><b>{date(member.joinedAt)}</b></span>
                       <span><small>Total paid</small><b>{money(member.totalPaid)}</b></span>
                       <span><small>Outstanding bills</small><b>{member.pendingBillCount}</b></span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {detailView.section === "tenants" && detailView.items.length > 0 && (
+              <div className="admin-detail-list">
+                {detailView.items.map((tenant) => (
+                  <article className="admin-detail-card" key={tenant.id}>
+                    <div className="admin-detail-card-heading">
+                      <h3>{tenant.fullName}</h3>
+                      <span className={`status-pill ${tenant.kycStatus === "VERIFIED" ? "paid" : "unpaid"}`}>{tenant.kycStatus}</span>
+                    </div>
+                    <p>{tenant.email} · {tenant.phone} · @{tenant.username}</p>
+                    <div className="admin-detail-facts">
+                      <span><small>Account created</small><b>{date(tenant.createdAt)}</b></span>
+                      <span><small>Approved memberships</small><b>{tenant.memberships.length}</b></span>
+                      {tenant.memberships.map((membership, index) => (
+                        <span key={`${tenant.id}-${index}`}><small>{membership.role}</small><b>{membership.flatName ? `${membership.propertyTitle} · ${membership.flatName}` : membership.propertyTitle} · {membership.city}</b></span>
+                      ))}
                     </div>
                   </article>
                 ))}

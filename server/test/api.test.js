@@ -25,6 +25,9 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
   const suffix = randomUUID();
   const email = `admin-summary-${suffix}@example.test`;
   let adminId;
+  let landlordId;
+  let tenantId;
+  let listingId;
   try {
     const admin = await prisma.user.create({
       data: {
@@ -41,9 +44,66 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
     const adminSession = request.agent(app);
     await adminSession.post("/api/auth/login").send({ email, password: "SummaryTest123!" }).expect(200);
 
-    const [rooms, members, paid, pending] = await Promise.all([
+    const landlord = await prisma.user.create({
+      data: {
+        fullName: "Landlord Inventory Test",
+        username: `landlord-inventory-${suffix.slice(0, 8)}`,
+        email: `landlord-inventory-${suffix}@example.test`,
+        phone: `LND-${suffix.slice(0, 12)}`,
+        accountType: "LANDLORD",
+        passwordHash: await bcrypt.hash("SummaryTest123!", 4)
+      }
+    });
+    landlordId = landlord.id;
+    const tenant = await prisma.user.create({
+      data: {
+        fullName: "Tenant Inventory Test",
+        username: `tenant-inventory-${suffix.slice(0, 8)}`,
+        email: `tenant-inventory-${suffix}@example.test`,
+        phone: `TNT-${suffix.slice(0, 12)}`,
+        passwordHash: await bcrypt.hash("SummaryTest123!", 4)
+      }
+    });
+    tenantId = tenant.id;
+    const listing = await prisma.listing.create({
+      data: {
+        ownerId: landlord.id,
+        title: "Inventory Test Property",
+        description: "Test listing for the admin landlord inventory.",
+        category: "FLAT_HOUSE",
+        city: "Prayagraj",
+        pincode: "211003",
+        address: "10 Test Road",
+        inviteCode: `TEST-${suffix}`,
+        totalMonthlyRent: 12000,
+        securityDeposit: 24000
+      }
+    });
+    listingId = listing.id;
+    await prisma.subRoom.create({
+      data: {
+        listingId: listing.id,
+        roomName: "Test Flat",
+        name: "Test Flat",
+        roomCode: `ROOM-${suffix}`,
+        capacity: 3,
+        floor: "2nd Floor",
+        bhkSize: "2 BHK",
+        areaSqFt: 900,
+        furnishing: "Semi-Furnished",
+        monthlyRent: 12000,
+        securityDeposit: 24000,
+        amenities: ["Parking", "Wi-Fi"],
+        meterNumber: "PRIVATE-METER-TEST"
+      }
+    });
+
+    const [rooms, members, tenants, landlords, listings, paid, pending] = await Promise.all([
       prisma.subRoom.count(),
       prisma.roomMember.count({ where: { status: "APPROVED", isPermanent: true } }),
+      prisma.user.count({ where: { accountType: "TENANT" } }),
+      prisma.user.count({ where: { accountType: "LANDLORD" } }),
+      prisma.listing.count(),
       prisma.paymentLedgerBill.aggregate({ where: { status: "PAID" }, _count: { _all: true }, _sum: { totalAmount: true } }),
       prisma.paymentLedgerBill.aggregate({ where: { status: { in: ["PENDING", "OVERDUE"] } }, _count: { _all: true }, _sum: { totalAmount: true } })
     ]);
@@ -51,6 +111,9 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
     const response = await adminSession.get("/api/admin/dashboard-summary").expect(200);
     assert.equal(response.body.totalRoomsCreated, rooms);
     assert.equal(response.body.totalConfirmedMembers, members);
+    assert.equal(response.body.totalTenantAccounts, tenants);
+    assert.equal(response.body.totalLandlordAccounts, landlords);
+    assert.equal(response.body.totalListings, listings);
     assert.equal(response.body.totalPaidBills.count, paid._count._all);
     assert.equal(response.body.totalPaidBills.amount, Number(paid._sum.totalAmount || 0));
     assert.equal(response.body.totalPendingBills.count, pending._count._all);
@@ -69,9 +132,25 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
     assert.ok(memberDetails.body.items.every((member) => member.propertyTitle && member.flatName));
     assert.ok(paidDetails.body.items.every((bill) => bill.status === "PAID" && bill.memberName));
     assert.ok(pendingDetails.body.items.every((bill) => ["PENDING", "OVERDUE"].includes(bill.status)));
+    const landlordDetails = await adminSession.get("/api/admin/landlords").expect(200);
+    const testLandlord = landlordDetails.body.landlords.find((item) => item.id === landlord.id);
+    assert.equal(testLandlord.listings[0].title, listing.title);
+    assert.equal(testLandlord.listings[0].flats[0].areaSqFt, 900);
+    assert.deepEqual(testLandlord.listings[0].flats[0].amenities, ["Parking", "Wi-Fi"]);
+    assert.equal("passwordHash" in testLandlord, false);
+    assert.equal("roomCode" in testLandlord.listings[0].flats[0], false);
+    assert.equal("meterNumber" in testLandlord.listings[0].flats[0], false);
+    const tenantDetails = await adminSession.get("/api/admin/dashboard-details?section=tenants").expect(200);
+    const testTenant = tenantDetails.body.items.find((item) => item.id === tenant.id);
+    assert.equal(testTenant.email, tenant.email);
+    assert.deepEqual(testTenant.memberships, []);
+    assert.equal("passwordHash" in testTenant, false);
     await adminSession.get("/api/admin/dashboard-details?section=unknown").expect(400);
   } finally {
     if (adminId) await prisma.user.delete({ where: { id: adminId } });
+    if (listingId) await prisma.listing.delete({ where: { id: listingId } });
+    if (landlordId) await prisma.user.delete({ where: { id: landlordId } });
+    if (tenantId) await prisma.user.delete({ where: { id: tenantId } });
   }
 });
 

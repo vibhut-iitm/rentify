@@ -260,9 +260,12 @@ router.get("/admin/kyc-requests", requireAuth, requireRole("ADMIN"), async (_req
 });
 
 router.get("/admin/dashboard-summary", requireAuth, requireRole("ADMIN"), async (_req, res) => {
-  const [totalRoomsCreated, totalConfirmedMembers, paidBills, pendingBills] = await Promise.all([
+  const [totalRoomsCreated, totalConfirmedMembers, totalTenantAccounts, totalLandlordAccounts, totalListings, paidBills, pendingBills] = await Promise.all([
     prisma.subRoom.count(),
     prisma.roomMember.count({ where: { status: "APPROVED", isPermanent: true } }),
+    prisma.user.count({ where: { accountType: "TENANT" } }),
+    prisma.user.count({ where: { accountType: "LANDLORD" } }),
+    prisma.listing.count(),
     prisma.paymentLedgerBill.aggregate({
       where: { status: "PAID" },
       _count: { _all: true },
@@ -277,6 +280,9 @@ router.get("/admin/dashboard-summary", requireAuth, requireRole("ADMIN"), async 
   res.json({
     totalRoomsCreated,
     totalConfirmedMembers,
+    totalTenantAccounts,
+    totalLandlordAccounts,
+    totalListings,
     totalPaidBills: {
       count: paidBills._count._all,
       amount: decimal(paidBills._sum.totalAmount)
@@ -288,10 +294,85 @@ router.get("/admin/dashboard-summary", requireAuth, requireRole("ADMIN"), async 
   });
 });
 
+router.get("/admin/landlords", requireAuth, requireRole("ADMIN"), async (_req, res) => {
+  const landlords = await prisma.user.findMany({
+    where: { accountType: "LANDLORD" },
+    select: {
+      id: true,
+      fullName: true,
+      username: true,
+      email: true,
+      phone: true,
+      kycStatus: true,
+      createdAt: true,
+      ownedListings: {
+        include: {
+          subRooms: {
+            include: {
+              roomMembers: { select: { status: true, isPermanent: true } }
+            },
+            orderBy: { createdAt: "asc" }
+          }
+        },
+        orderBy: { createdAt: "desc" }
+      }
+    },
+    orderBy: { fullName: "asc" }
+  });
+
+  res.json({
+    landlords: landlords.map((landlord) => ({
+      id: landlord.id,
+      fullName: landlord.fullName,
+      username: landlord.username,
+      email: landlord.email,
+      phone: landlord.phone,
+      kycStatus: landlord.kycStatus,
+      createdAt: landlord.createdAt,
+      listings: landlord.ownedListings.map((listing) => ({
+        id: listing.id,
+        title: listing.title,
+        description: listing.description,
+        category: listing.category,
+        city: listing.city,
+        pincode: listing.pincode,
+        address: listing.address,
+        totalFloors: listing.totalFloors,
+        totalMonthlyRent: decimal(listing.totalMonthlyRent),
+        securityDeposit: decimal(listing.securityDeposit),
+        electricityRate: decimal(listing.electricityRate),
+        dueDayOfMonth: listing.dueDayOfMonth,
+        dailyLateFeeAmount: decimal(listing.dailyLateFeeAmount),
+        isPublicListed: listing.isPublicListed,
+        isSplitConfigured: listing.isSplitConfigured,
+        createdAt: listing.createdAt,
+        flats: listing.subRooms.map((flat) => ({
+          id: flat.id,
+          name: flat.name || flat.roomName,
+          floor: flat.floor,
+          bhkSize: flat.bhkSize,
+          areaSqFt: flat.areaSqFt,
+          furnishing: flat.furnishing,
+          capacity: flat.capacity,
+          monthlyRent: decimal(flat.monthlyRent),
+          securityDeposit: decimal(flat.securityDeposit),
+          dailyLateFee: decimal(flat.dailyLateFee),
+          gracePeriodDays: flat.gracePeriodDays,
+          amenities: flat.amenities,
+          notes: flat.notes,
+          isPublishedToMarketplace: flat.isPublishedToMarketplace,
+          confirmedMembers: flat.roomMembers.filter((member) => member.status === "APPROVED" && member.isPermanent).length,
+          pendingRequests: flat.roomMembers.filter((member) => member.status === "PENDING").length
+        }))
+      }))
+    }))
+  });
+});
+
 router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async (req, res) => {
-  const parsedSection = z.enum(["rooms", "members", "paid", "pending"]).safeParse(req.query.section);
+  const parsedSection = z.enum(["rooms", "members", "tenants", "paid", "pending"]).safeParse(req.query.section);
   if (!parsedSection.success) {
-    return res.status(400).json({ error: "Section must be rooms, members, paid, or pending" });
+    return res.status(400).json({ error: "Section must be rooms, members, tenants, paid, or pending" });
   }
   const section = parsedSection.data;
 
@@ -356,6 +437,41 @@ router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async 
           .filter((bill) => bill.status === "PAID")
           .reduce((sum, bill) => sum + decimal(bill.totalAmount), 0),
         pendingBillCount: member.ledgerBills.filter((bill) => bill.status === "PENDING" || bill.status === "OVERDUE").length
+      }))
+    });
+  }
+
+  if (section === "tenants") {
+    const tenants = await prisma.user.findMany({
+      where: { accountType: "TENANT" },
+      select: {
+        id: true,
+        fullName: true,
+        username: true,
+        email: true,
+        phone: true,
+        kycStatus: true,
+        createdAt: true,
+        memberships: {
+          where: { status: "APPROVED" },
+          select: {
+            role: true,
+            listing: { select: { title: true, city: true } },
+            subRoom: { select: { name: true, roomName: true } }
+          }
+        }
+      },
+      orderBy: { fullName: "asc" }
+    });
+    return res.json({
+      items: tenants.map((tenant) => ({
+        ...tenant,
+        memberships: tenant.memberships.map((membership) => ({
+          role: membership.role,
+          propertyTitle: membership.listing.title,
+          city: membership.listing.city,
+          flatName: membership.subRoom ? membership.subRoom.name || membership.subRoom.roomName : null
+        }))
       }))
     });
   }

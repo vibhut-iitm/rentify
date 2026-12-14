@@ -79,7 +79,7 @@ export default function AdminDashboard() {
           <Building2 /><span>Total Rooms Created</span><strong>{summary ? summary.totalRoomsCreated.toLocaleString("en-IN") : "—"}</strong><small>View room details</small>
         </button>
         <button className="admin-metric-card" type="button" onClick={() => openDetails("members", "Confirmed Permanent Members")}>
-          <Users /><span>Total Members</span><strong>{summary ? summary.totalConfirmedMembers.toLocaleString("en-IN") : "—"}</strong><small>View member details</small>
+          <Users /><span>Unique Members</span><strong>{summary ? summary.totalConfirmedMembers.toLocaleString("en-IN") : "—"}</strong><small>Each account counted once across flats</small>
         </button>
         <button className="admin-metric-card" type="button" onClick={() => openDetails("paid", "Bills Already Paid")}>
           <Wallet /><span>Bills Already Paid</span><strong>{summary ? `${summary.totalPaidBills.count.toLocaleString("en-IN")} · ${money(summary.totalPaidBills.amount)}` : "—"}</strong><small>View paid bills</small>
@@ -158,16 +158,32 @@ export default function AdminDashboard() {
               <div className="admin-detail-list">
                 {detailView.items.map((member) => (
                   <article className="admin-detail-card" key={member.id}>
-                    <div className="admin-detail-card-heading"><h3>{member.fullName}</h3><span className="status-pill paid">{member.role === "FLAT_ADMIN" ? "Flat Admin · Permanent" : "Permanent Member"}</span></div>
+                    <div className="admin-detail-card-heading"><h3>{member.fullName}</h3><span className="status-pill paid">Unique member</span></div>
                     <p>{member.email} · {member.phone}</p>
                     <div className="admin-detail-facts">
-                      <span><small>Flat</small><b>{member.propertyTitle} · {member.flatName}</b></span>
-                      <span><small>Address</small><b>{member.address}, {member.city}</b></span>
-                      <span><small>Landlord</small><b>{member.landlordName}</b></span>
-                      <span><small>Floor</small><b>{member.floor || "—"}</b></span>
-                      <span><small>Joined</small><b>{date(member.joinedAt)}</b></span>
+                      <span><small>Unique user ID</small><b>{member.id}</b></span>
+                      <span><small>Confirmed flats</small><b>{member.flats.length}</b></span>
                       <span><small>Total paid</small><b>{money(member.totalPaid)}</b></span>
                       <span><small>Outstanding bills</small><b>{member.pendingBillCount}</b></span>
+                    </div>
+                    <div className="admin-member-flat-list">
+                      {member.flats.map((flat, index) => (
+                        <section className="admin-tenant-membership" key={`${member.id}-${flat.propertyTitle}-${flat.flatName}-${index}`}>
+                          <div className="admin-detail-card-heading">
+                            <h4>{flat.propertyTitle} · {flat.flatName}</h4>
+                            <span className="status-pill paid">{flat.role === "FLAT_ADMIN" ? "Flat Admin" : "Permanent Member"}</span>
+                          </div>
+                          <p>{flat.address}, {flat.city}</p>
+                          <div className="admin-detail-facts">
+                            <span><small>Floor / BHK</small><b>{flat.floor || "—"} · {flat.bhkSize || "—"}</b></span>
+                            <span><small>Area / furnishing</small><b>{flat.areaSqFt ? `${flat.areaSqFt} sq ft` : "—"} · {flat.furnishing || "—"}</b></span>
+                            <span><small>Landlord</small><b>{flat.landlord.fullName} · {flat.landlord.email} · {flat.landlord.phone}</b></span>
+                            <span><small>Monthly rent</small><b>{money(flat.monthlyRent)}</b></span>
+                            <span><small>Joined</small><b>{date(flat.joinedAt)}</b></span>
+                            <span><small>Paid / outstanding</small><b>{money(flat.totalPaid)} / {flat.pendingBillCount}</b></span>
+                          </div>
+                        </section>
+                      ))}
                     </div>
                   </article>
                 ))}

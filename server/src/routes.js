@@ -260,9 +260,12 @@ router.get("/admin/kyc-requests", requireAuth, requireRole("ADMIN"), async (_req
 });
 
 router.get("/admin/dashboard-summary", requireAuth, requireRole("ADMIN"), async (_req, res) => {
-  const [totalRoomsCreated, totalConfirmedMembers, totalTenantAccounts, totalLandlordAccounts, totalListings, paidBills, pendingBills] = await Promise.all([
+  const [totalRoomsCreated, confirmedMemberUsers, totalTenantAccounts, totalLandlordAccounts, totalListings, paidBills, pendingBills] = await Promise.all([
     prisma.subRoom.count(),
-    prisma.roomMember.count({ where: { status: "APPROVED", isPermanent: true } }),
+    prisma.roomMember.groupBy({
+      by: ["userId"],
+      where: { status: "APPROVED", isPermanent: true }
+    }),
     prisma.user.count({ where: { accountType: "TENANT" } }),
     prisma.user.count({ where: { accountType: "LANDLORD" } }),
     prisma.listing.count(),
@@ -279,7 +282,7 @@ router.get("/admin/dashboard-summary", requireAuth, requireRole("ADMIN"), async 
   ]);
   res.json({
     totalRoomsCreated,
-    totalConfirmedMembers,
+    totalConfirmedMembers: confirmedMemberUsers.length,
     totalTenantAccounts,
     totalLandlordAccounts,
     totalListings,
@@ -425,37 +428,57 @@ router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async 
   }
 
   if (section === "members") {
-    const members = await prisma.roomMember.findMany({
-      where: { status: "APPROVED", isPermanent: true },
-      include: {
-        user: { select: { fullName: true, email: true, phone: true } },
-        ledgerBills: { select: { status: true, totalAmount: true } },
-        subRoom: {
+    const members = await prisma.user.findMany({
+      where: { roomMembers: { some: { status: "APPROVED", isPermanent: true } } },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phone: true,
+        roomMembers: {
+          where: { status: "APPROVED", isPermanent: true },
           include: {
-            listing: { include: { owner: { select: { fullName: true } } } }
-          }
+            ledgerBills: { select: { status: true, totalAmount: true } },
+            subRoom: {
+              include: {
+                listing: { include: { owner: { select: { fullName: true, email: true, phone: true } } } }
+              }
+            }
+          },
+          orderBy: { createdAt: "desc" }
         }
       },
-      orderBy: { createdAt: "desc" }
+      orderBy: { fullName: "asc" }
     });
     return res.json({
       items: members.map((member) => ({
         id: member.id,
-        fullName: member.user.fullName,
-        email: member.user.email,
-        phone: member.user.phone,
-        role: member.role,
-        joinedAt: member.joinedAt,
-        flatName: member.subRoom.name || member.subRoom.roomName,
-        propertyTitle: member.subRoom.listing.title,
-        address: member.subRoom.listing.address,
-        city: member.subRoom.listing.city,
-        floor: member.subRoom.floor,
-        landlordName: member.subRoom.listing.owner.fullName,
-        totalPaid: member.ledgerBills
+        fullName: member.fullName,
+        email: member.email,
+        phone: member.phone,
+        flats: member.roomMembers.map((roomMember) => ({
+          role: roomMember.role,
+          joinedAt: roomMember.joinedAt,
+          flatName: roomMember.subRoom.name || roomMember.subRoom.roomName,
+          propertyTitle: roomMember.subRoom.listing.title,
+          address: roomMember.subRoom.listing.address,
+          city: roomMember.subRoom.listing.city,
+          floor: roomMember.subRoom.floor,
+          bhkSize: roomMember.subRoom.bhkSize,
+          areaSqFt: roomMember.subRoom.areaSqFt,
+          furnishing: roomMember.subRoom.furnishing,
+          monthlyRent: decimal(roomMember.subRoom.monthlyRent),
+          landlord: roomMember.subRoom.listing.owner,
+          totalPaid: roomMember.ledgerBills
+            .filter((bill) => bill.status === "PAID")
+            .reduce((sum, bill) => sum + decimal(bill.totalAmount), 0),
+          pendingBillCount: roomMember.ledgerBills.filter((bill) => bill.status === "PENDING" || bill.status === "OVERDUE").length
+        })),
+        totalPaid: member.roomMembers.flatMap((roomMember) => roomMember.ledgerBills)
           .filter((bill) => bill.status === "PAID")
           .reduce((sum, bill) => sum + decimal(bill.totalAmount), 0),
-        pendingBillCount: member.ledgerBills.filter((bill) => bill.status === "PENDING" || bill.status === "OVERDUE").length
+        pendingBillCount: member.roomMembers.flatMap((roomMember) => roomMember.ledgerBills)
+          .filter((bill) => bill.status === "PENDING" || bill.status === "OVERDUE").length
       }))
     });
   }
@@ -944,7 +967,9 @@ router.get("/landlord/dashboard-summary", requireAuth, requireRole("LANDLORD"), 
   const pending = bills.filter((bill) => bill.status !== "PAID");
   res.json({
     totalRoomsCreated: rooms.length,
-    totalConfirmedMembers: members.filter((member) => member.status === "APPROVED" && member.isPermanent).length,
+    totalConfirmedMembers: new Set(
+      members.filter((member) => member.status === "APPROVED" && member.isPermanent).map((member) => member.userId)
+    ).size,
     totalPaidBills: { count: paid.length, amount: paid.reduce((sum, bill) => sum + decimal(bill.amount), 0) },
     totalPendingBills: { count: pending.length, amount: pending.reduce((sum, bill) => sum + decimal(bill.amount), 0) }
   });
@@ -1110,7 +1135,11 @@ router.get("/landlord/rooms", requireAuth, requireRole("LANDLORD"), async (req, 
       city: property.city,
       totalFloors: property.totalFloors,
       totalFlats: property.subRooms.length,
-      totalMembers: property.subRooms.reduce((sum, room) => sum + room.roomMembers.filter((member) => member.status === "APPROVED" && member.isPermanent).length, 0),
+      totalMembers: new Set(property.subRooms.flatMap((room) =>
+        room.roomMembers
+          .filter((member) => member.status === "APPROVED" && member.isPermanent)
+          .map((member) => member.userId)
+      )).size,
       flats: property.subRooms.map((room) => ({
         id: room.id,
         name: room.name || room.roomName,

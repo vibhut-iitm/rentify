@@ -118,6 +118,30 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
         joinedAt: new Date()
       }
     });
+    const secondFlat = await prisma.subRoom.create({
+      data: {
+        listingId: listing.id,
+        roomName: "Test Flat 2",
+        name: "Test Flat 2",
+        roomCode: `ROOM-2-${suffix}`,
+        capacity: 3,
+        floor: "3rd Floor",
+        bhkSize: "2 BHK",
+        areaSqFt: 920,
+        furnishing: "Semi-Furnished",
+        monthlyRent: 12500,
+        securityDeposit: 25000
+      }
+    });
+    await prisma.roomMember.create({
+      data: {
+        subRoomId: secondFlat.id,
+        userId: tenant.id,
+        status: "APPROVED",
+        isPermanent: true,
+        joinedAt: new Date()
+      }
+    });
     const bill = await prisma.paymentLedgerBill.create({
       data: {
         subRoomId: flat.id,
@@ -145,8 +169,9 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
     });
     escrowTransactionId = transaction.id;
 
-    const [rooms, members, tenants, landlords, listings, paid, pending] = await Promise.all([
+    const [rooms, memberUsers, rawMemberCount, tenants, landlords, listings, paid, pending] = await Promise.all([
       prisma.subRoom.count(),
+      prisma.roomMember.groupBy({ by: ["userId"], where: { status: "APPROVED", isPermanent: true } }),
       prisma.roomMember.count({ where: { status: "APPROVED", isPermanent: true } }),
       prisma.user.count({ where: { accountType: "TENANT" } }),
       prisma.user.count({ where: { accountType: "LANDLORD" } }),
@@ -157,7 +182,8 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
 
     const response = await adminSession.get("/api/admin/dashboard-summary").expect(200);
     assert.equal(response.body.totalRoomsCreated, rooms);
-    assert.equal(response.body.totalConfirmedMembers, members);
+    assert.equal(response.body.totalConfirmedMembers, memberUsers.length);
+    assert.ok(rawMemberCount > memberUsers.length);
     assert.equal(response.body.totalTenantAccounts, tenants);
     assert.equal(response.body.totalLandlordAccounts, landlords);
     assert.equal(response.body.totalListings, listings);
@@ -172,11 +198,13 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
       )
     );
     assert.ok(roomDetails.body.items.some((room) => room.id === flat.id));
-    assert.equal(memberDetails.body.items.length, members);
+    assert.equal(memberDetails.body.items.length, memberUsers.length);
     assert.equal(paidDetails.body.items.length, paid._count._all);
     assert.equal(pendingDetails.body.items.length, pending._count._all);
     assert.ok(roomDetails.body.items.every((room) => !("roomCode" in room)));
-    assert.ok(memberDetails.body.items.every((member) => member.propertyTitle && member.flatName));
+    const uniqueTenantMember = memberDetails.body.items.find((member) => member.id === tenant.id);
+    assert.equal(uniqueTenantMember.flats.length, 2);
+    assert.ok(memberDetails.body.items.every((member) => member.flats.length > 0));
     assert.ok(paidDetails.body.items.every((bill) => bill.status === "PAID" && bill.memberName));
     assert.ok(pendingDetails.body.items.every((bill) => ["PENDING", "OVERDUE"].includes(bill.status)));
     const landlordDetails = await adminSession.get("/api/admin/landlords").expect(200);
@@ -194,6 +222,12 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
     assert.equal(testTenant.memberships[0].flat.name, "Test Flat");
     assert.equal(testTenant.memberships[0].flat.areaSqFt, 900);
     assert.equal("passwordHash" in testTenant, false);
+    const landlordSession = request.agent(app);
+    await landlordSession.post("/api/auth/login").send({ email: landlord.email, password: "SummaryTest123!" }).expect(200);
+    const landlordSummary = await landlordSession.get("/api/landlord/dashboard-summary").expect(200);
+    assert.equal(landlordSummary.body.totalConfirmedMembers, 1);
+    const landlordProperties = await landlordSession.get("/api/landlord/rooms").expect(200);
+    assert.equal(landlordProperties.body.properties[0].totalMembers, 1);
     await request(app).delete(`/api/admin/flats/${flat.id}`).expect(401);
     await adminSession.delete(`/api/admin/flats/${flat.id}`).expect(200);
     assert.equal(await prisma.subRoom.findUnique({ where: { id: flat.id } }), null);

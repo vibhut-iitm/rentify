@@ -70,6 +70,8 @@ Platform admins can open **Landlord Properties** from the marketplace or **Landl
 
 Flat creation prevents repeated form submissions and rejects a duplicate flat name on the same floor and property.
 
+Platform, landlord, and property member totals count distinct user IDs; if one account is associated with multiple flats, it appears once in aggregate member counts and under each relevant flat in details.
+
 ## Validation
 
 The server integration tests expect the demo marketplace listing. To run them, use a disposable database only: `npm run db:seed` clears existing Rentify records before adding the demo data.

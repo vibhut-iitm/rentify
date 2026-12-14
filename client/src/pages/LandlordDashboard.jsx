@@ -117,7 +117,7 @@ export default function LandlordDashboard() {
 
       <div className="metric-grid hierarchy-stats">
         <article><Building2 /><span>Total Rooms Created</span><strong>{summary?.totalRoomsCreated || 0}</strong></article>
-        <article><Users /><span>Total Members</span><strong>{summary?.totalConfirmedMembers || 0}</strong></article>
+        <article><Users /><span>Unique Members</span><strong>{summary?.totalConfirmedMembers || 0}</strong></article>
         <article><Wallet /><span>Bills Already Paid</span><strong>{summary?.totalPaidBills.count || 0} · ₹{(summary?.totalPaidBills.amount || 0).toLocaleString("en-IN")}</strong></article>
         <article><Wallet /><span>Bills Pending</span><strong>{summary?.totalPendingBills.count || 0} · ₹{(summary?.totalPendingBills.amount || 0).toLocaleString("en-IN")}</strong></article>
       </div>
@@ -207,7 +207,7 @@ export default function LandlordDashboard() {
             {properties.map((property) => (
               <button className="property-card" type="button" key={property.id} onClick={() => setSelectedProperty(property)}>
                 <Building2 size={28} /><h3>{property.title}</h3><p>{property.address}</p>
-                <div className="property-meta"><span><b>{property.totalFlats}</b><small>Flats</small></span><span><b>{property.totalMembers}</b><small>Members</small></span></div>
+                <div className="property-meta"><span><b>{property.totalFlats}</b><small>Flats</small></span><span><b>{property.totalMembers}</b><small>Unique Members</small></span></div>
               </button>
             ))}
             {!properties.length && <p className="empty-state">Create a room or flat to start a property group.</p>}

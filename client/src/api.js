@@ -1,9 +1,15 @@
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+
+export function apiUrl(path) {
+  return `${API_BASE_URL}/api${path}`;
+}
+
 export async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (!(options.body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
   }
-  const response = await fetch(`/api${path}`, {
+  const response = await fetch(apiUrl(path), {
     credentials: "include",
     headers,
     ...options
@@ -14,7 +20,7 @@ export async function api(path, options = {}) {
 }
 
 export async function downloadFile(path, filename) {
-  const response = await fetch(`/api${path}`, { credentials: "include" });
+  const response = await fetch(apiUrl(path), { credentials: "include" });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error || "Download failed");

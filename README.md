@@ -66,7 +66,9 @@ Tenant accounts submit an identity document from the Tenant workspace. Platform 
 
 ## Admin landlord inventory
 
-Platform admins can open **Landlord Properties** from the marketplace or **Landlord Accounts** from the Admin Dashboard to review and sort landlord, property, and flat details, then print the inventory. Deleting a flat requires confirmation; the associated room-member, meter-reading, and payment-ledger records are removed, while user accounts and escrow transaction records are retained.
+Platform admins can open **Landlord Properties** from the marketplace or **Landlord Accounts** from the Admin Dashboard to review and sort landlord, property, and flat details, then print the inventory. The detail reports opened from Admin Dashboard cards also have a **Print report** action; tenant reports include linked landlord, property, and flat information. Deleting a flat requires confirmation; associated room-member, meter-reading, and payment-ledger records are removed, while user accounts and escrow transaction records are retained.
+
+Flat creation prevents repeated form submissions and rejects a duplicate flat name on the same floor and property.
 
 ## Validation
 

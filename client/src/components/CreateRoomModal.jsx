@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, X } from "lucide-react";
 import { api } from "../api";
 
@@ -34,9 +34,13 @@ export default function CreateRoomModal({ open, onClose, properties, onCreated, 
   });
   const [error, setError] = useState("");
   const [created, setCreated] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
 
   useEffect(() => {
     if (open) {
+      submitLock.current = false;
+      setSubmitting(false);
       setCreated(null);
       setError("");
       setForm(flatToEdit ? {
@@ -95,6 +99,9 @@ export default function CreateRoomModal({ open, onClose, properties, onCreated, 
 
   async function submit(event) {
     event.preventDefault();
+    if (submitLock.current) return;
+    submitLock.current = true;
+    setSubmitting(true);
     setError("");
     try {
       const roomFields = {
@@ -125,6 +132,7 @@ export default function CreateRoomModal({ open, onClose, properties, onCreated, 
           })
         });
         propertyId = propertyResponse.property.id;
+        setForm((current) => ({ ...current, propertyId }));
       }
 
       const response = await api("/landlord/rooms", {
@@ -138,6 +146,9 @@ export default function CreateRoomModal({ open, onClose, properties, onCreated, 
       onCreated();
     } catch (requestError) {
       setError(requestError.message);
+    } finally {
+      submitLock.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -150,7 +161,7 @@ export default function CreateRoomModal({ open, onClose, properties, onCreated, 
       <div className="modal-panel room-modal">
         <div className="modal-header">
           <div><span className="eyebrow">{flatToEdit ? "Update rental unit" : "New rental unit"}</span><h2>{flatToEdit ? "Edit Room / Flat" : "Create Room / Flat"}</h2></div>
-          <button className="icon-close" type="button" onClick={onClose} aria-label="Close"><X size={20} /></button>
+          <button className="icon-close" type="button" onClick={onClose} aria-label="Close" disabled={submitting}><X size={20} /></button>
         </div>
         {created ? (
           <div className="created-room">
@@ -162,7 +173,7 @@ export default function CreateRoomModal({ open, onClose, properties, onCreated, 
           </div>
         ) : (
           <form onSubmit={submit} className="room-form">
-            {error && <div className="alert">{error}</div>}
+            {error && <div className="alert" role="alert">{error}</div>}
             <label>Apartment / Building
               <select value={form.propertyId} disabled={Boolean(flatToEdit)} onChange={(event) => update("propertyId", event.target.value)}>
                 {properties.map((property) => <option value={property.id} key={property.id}>{property.title}</option>)}
@@ -204,7 +215,9 @@ export default function CreateRoomModal({ open, onClose, properties, onCreated, 
             <label>Additional Notes<textarea value={form.notes} onChange={(event) => update("notes", event.target.value)} /></label>
             <label className="checkbox-label"><input type="checkbox" checked={form.isPublishedToMarketplace} onChange={(event) => update("isPublishedToMarketplace", event.target.checked)} /> Publish this flat on the marketplace</label>
             <p className="capacity-note">Member Capacity: Unlimited (approve any number of members)</p>
-            <button className="primary-button" type="submit">{flatToEdit ? "Save Flat Changes" : "Create Room"}</button>
+            <button className="primary-button" type="submit" disabled={submitting}>
+              {submitting ? "Saving…" : flatToEdit ? "Save Flat Changes" : "Create Room"}
+            </button>
           </form>
         )}
       </div>

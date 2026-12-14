@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building2, Check, ExternalLink, Home, Users, Wallet, X } from "lucide-react";
+import { Building2, Check, ExternalLink, Home, Printer, Users, Wallet, X } from "lucide-react";
 import { api, apiUrl } from "../api";
 import { useNavigate } from "react-router-dom";
 
@@ -59,7 +59,7 @@ export default function AdminDashboard() {
   const date = (value) => value ? new Date(value).toLocaleDateString("en-IN") : "—";
 
   return (
-    <main className="dashboard admin-dashboard">
+    <main className={`dashboard admin-dashboard${detailView ? " has-report" : ""}`}>
       <div className="dashboard-heading">
         <div><span className="eyebrow">Platform administration</span><h1>Admin Dashboard</h1></div>
       </div>
@@ -120,7 +120,10 @@ export default function AdminDashboard() {
           <section className="modal-panel admin-details-modal">
             <div className="modal-header">
               <div><span className="eyebrow">Live platform records</span><h2 id="admin-detail-title">{detailView.title}</h2></div>
-              <button className="icon-close" type="button" onClick={() => setDetailView(null)} aria-label="Close details"><X size={20} /></button>
+              <div className="admin-modal-actions">
+                <button className="secondary-button print-report-button" type="button" disabled={detailView.loading || Boolean(detailView.error)} onClick={() => window.print()}><Printer size={16} /> Print report</button>
+                <button className="icon-close" type="button" onClick={() => setDetailView(null)} aria-label="Close details"><X size={20} /></button>
+              </div>
             </div>
             {detailView.loading && <p className="empty-state">Loading current records…</p>}
             {detailView.error && <div className="alert">{detailView.error}</div>}
@@ -134,12 +137,17 @@ export default function AdminDashboard() {
                     <p>{room.address}, {room.city}</p>
                     <div className="admin-detail-facts">
                       <span><small>Landlord</small><b>{room.landlordName}</b></span>
-                      <span><small>Floor / Furnishing</small><b>{room.floor || "—"} · {room.furnishing || "—"}</b></span>
+                      <span><small>Landlord contact</small><b>{room.landlordEmail} · {room.landlordPhone}</b></span>
+                      <span><small>Floor / BHK / Furnishing</small><b>{room.floor || "—"} · {room.bhkSize || "—"} · {room.furnishing || "—"}</b></span>
+                      <span><small>Area / Capacity</small><b>{room.areaSqFt ? `${room.areaSqFt} sq ft` : "—"} · {room.capacity}</b></span>
                       <span><small>Monthly rent</small><b>{money(room.monthlyRent)}</b></span>
+                      <span><small>Security deposit</small><b>{money(room.securityDeposit)}</b></span>
                       <span><small>Late-fee policy</small><b>{money(room.dailyLateFee)}/day · {room.gracePeriodDays} grace days</b></span>
                       <span><small>Permanent members</small><b>{room.confirmedMembers}</b></span>
                       <span><small>Pending join requests</small><b>{room.pendingRequests}</b></span>
                       <span><small>Marketplace</small><b>{room.isPublishedToMarketplace ? "Published" : "Private"}</b></span>
+                      <span className="admin-flat-wide"><small>Amenities</small><b>{Array.isArray(room.amenities) && room.amenities.length ? room.amenities.join(", ") : "Not specified"}</b></span>
+                      <span className="admin-flat-wide"><small>Flat notes</small><b>{room.notes || "No notes"}</b></span>
                     </div>
                   </article>
                 ))}
@@ -177,11 +185,34 @@ export default function AdminDashboard() {
                     <p>{tenant.email} · {tenant.phone} · @{tenant.username}</p>
                     <div className="admin-detail-facts">
                       <span><small>Account created</small><b>{date(tenant.createdAt)}</b></span>
-                      <span><small>Approved memberships</small><b>{tenant.memberships.length}</b></span>
-                      {tenant.memberships.map((membership, index) => (
-                        <span key={`${tenant.id}-${index}`}><small>{membership.role}</small><b>{membership.flatName ? `${membership.propertyTitle} · ${membership.flatName}` : membership.propertyTitle} · {membership.city}</b></span>
-                      ))}
+                      <span><small>Property memberships</small><b>{tenant.memberships.length}</b></span>
                     </div>
+                    {tenant.memberships.map((membership, index) => (
+                      <section className="admin-tenant-membership" key={`${tenant.id}-${index}`}>
+                        <div className="admin-detail-card-heading">
+                          <h4>{membership.propertyTitle} · {membership.flat?.name || "No flat assigned"}</h4>
+                          <span className={`status-pill ${membership.status === "APPROVED" ? "paid" : "unpaid"}`}>{membership.status}</span>
+                        </div>
+                        <p>{membership.address}, {membership.city} · {membership.pincode || "No PIN"}</p>
+                        <div className="admin-detail-facts">
+                          <span><small>Landlord</small><b>{membership.landlord.fullName}</b></span>
+                          <span><small>Landlord contact</small><b>{membership.landlord.email} · {membership.landlord.phone}</b></span>
+                          <span><small>Member role / joined</small><b>{membership.role} · {date(membership.joinedAt)}</b></span>
+                          {membership.flat && (
+                            <>
+                              <span><small>Floor / BHK</small><b>{membership.flat.floor || "—"} · {membership.flat.bhkSize || "—"}</b></span>
+                              <span><small>Area / furnishing / capacity</small><b>{membership.flat.areaSqFt ? `${membership.flat.areaSqFt} sq ft` : "—"} · {membership.flat.furnishing || "—"} · {membership.flat.capacity}</b></span>
+                              <span><small>Rent / security deposit</small><b>{money(membership.flat.monthlyRent)} / {money(membership.flat.securityDeposit)}</b></span>
+                              <span><small>Late fee policy</small><b>{money(membership.flat.dailyLateFee)}/day · {membership.flat.gracePeriodDays} grace days</b></span>
+                              <span><small>Marketplace</small><b>{membership.flat.isPublishedToMarketplace ? "Published" : "Private"}</b></span>
+                              <span className="admin-flat-wide"><small>Amenities</small><b>{Array.isArray(membership.flat.amenities) && membership.flat.amenities.length ? membership.flat.amenities.join(", ") : "Not specified"}</b></span>
+                              <span className="admin-flat-wide"><small>Flat notes</small><b>{membership.flat.notes || "No notes"}</b></span>
+                            </>
+                          )}
+                        </div>
+                      </section>
+                    ))}
+                    {!tenant.memberships.length && <p className="empty-state">No property or room memberships.</p>}
                   </article>
                 ))}
               </div>

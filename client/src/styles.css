@@ -313,10 +313,16 @@ button, a { transition: .18s ease; }
 .admin-detail-card-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
 .admin-detail-card-heading h3 { margin: 0; font-size: 16px; }
 .admin-detail-card > p { margin: 6px 0 14px; color: #64748b; font-size: 13px; }
+.admin-modal-actions { display: flex; align-items: center; gap: 8px; }
+.admin-modal-actions .print-report-button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; }
+.admin-modal-actions .print-report-button:disabled { opacity: .6; cursor: wait; }
 .admin-detail-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .admin-detail-facts span { display: grid; gap: 3px; min-width: 0; }
 .admin-detail-facts small { color: #64748b; font-size: 11px; }
 .admin-detail-facts b { font-size: 13px; overflow-wrap: anywhere; }
+.admin-tenant-membership { display: grid; gap: 10px; margin-top: 12px; border: 1px solid #e2e8f0; border-radius: 10px; padding: 13px; background: #f8fafc; }
+.admin-tenant-membership h4 { margin: 0; font-size: 15px; }
+.admin-tenant-membership > p { margin: 0; color: #64748b; font-size: 13px; }
 .admin-bill-table-wrap { overflow-x: auto; }
 .admin-bill-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .admin-bill-table th, .admin-bill-table td { border-bottom: 1px solid #e2e8f0; padding: 10px 9px; text-align: left; vertical-align: top; white-space: nowrap; }
@@ -362,6 +368,16 @@ button, a { transition: .18s ease; }
   .admin-landlord-card, .admin-property-card { break-inside: avoid; box-shadow: none; }
   .admin-landlord-list { gap: 8px; }
   body { background: white; }
+}
+@media print {
+  @page { margin: 12mm; }
+  .admin-dashboard.has-report { max-width: none; padding: 0; }
+  .admin-dashboard.has-report > :not(.modal-backdrop) { display: none !important; }
+  .admin-dashboard.has-report .modal-backdrop { position: static !important; display: block; min-height: 0; overflow: visible; padding: 0; background: transparent; }
+  .admin-dashboard.has-report .modal-panel { width: 100%; max-height: none; overflow: visible; border: 0; padding: 0; box-shadow: none; }
+  .admin-dashboard.has-report .admin-modal-actions { display: none !important; }
+  .admin-dashboard.has-report .admin-detail-list, .admin-dashboard.has-report .admin-detail-card, .admin-dashboard.has-report .admin-tenant-membership { break-inside: avoid; }
+  .admin-dashboard.has-report .admin-bill-table-wrap { overflow: visible; }
 }
 @media (max-width: 760px) {
   .marketplace-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -551,6 +567,8 @@ input, select, textarea, button { max-width: 100%; }
   .kyc-request-card dl { grid-template-columns: minmax(0, 1fr); }
   .admin-metric-card { padding: 14px; }
   .admin-metric-card strong { font-size: 16px; overflow-wrap: anywhere; }
+  .admin-modal-actions { gap: 4px; }
+  .admin-modal-actions .print-report-button { min-height: 38px; padding: 7px; font-size: 12px; }
   .modal-backdrop { align-items: end; padding: 0; }
   .modal-panel { width: 100%; max-height: 90dvh; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
   .ledger-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 10px; }

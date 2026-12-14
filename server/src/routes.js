@@ -390,7 +390,7 @@ router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async 
   if (section === "rooms") {
     const rooms = await prisma.subRoom.findMany({
       include: {
-        listing: { include: { owner: { select: { fullName: true } } } },
+        listing: { include: { owner: { select: { fullName: true, email: true, phone: true } } } },
         roomMembers: { select: { status: true, isPermanent: true } }
       },
       orderBy: { createdAt: "desc" }
@@ -402,13 +402,21 @@ router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async 
         propertyTitle: room.listing.title,
         address: room.listing.address,
         city: room.listing.city,
+        pincode: room.listing.pincode,
         landlordName: room.listing.owner.fullName,
+        landlordEmail: room.listing.owner.email,
+        landlordPhone: room.listing.owner.phone,
         floor: room.floor,
         bhkSize: room.bhkSize,
+        areaSqFt: room.areaSqFt,
         furnishing: room.furnishing,
+        capacity: room.capacity,
         monthlyRent: decimal(room.monthlyRent),
+        securityDeposit: decimal(room.securityDeposit),
         dailyLateFee: decimal(room.dailyLateFee),
         gracePeriodDays: room.gracePeriodDays,
+        amenities: room.amenities,
+        notes: room.notes,
         isPublishedToMarketplace: room.isPublishedToMarketplace,
         confirmedMembers: room.roomMembers.filter((member) => member.status === "APPROVED" && member.isPermanent).length,
         pendingRequests: room.roomMembers.filter((member) => member.status === "PENDING").length
@@ -464,11 +472,37 @@ router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async 
         kycStatus: true,
         createdAt: true,
         memberships: {
-          where: { status: "APPROVED" },
           select: {
             role: true,
-            listing: { select: { title: true, city: true } },
-            subRoom: { select: { name: true, roomName: true } }
+            status: true,
+            joinedAt: true,
+            listing: {
+              select: {
+                title: true,
+                address: true,
+                city: true,
+                pincode: true,
+                owner: { select: { fullName: true, email: true, phone: true } }
+              }
+            },
+            subRoom: {
+              select: {
+                name: true,
+                roomName: true,
+                floor: true,
+                bhkSize: true,
+                areaSqFt: true,
+                furnishing: true,
+                capacity: true,
+                monthlyRent: true,
+                securityDeposit: true,
+                dailyLateFee: true,
+                gracePeriodDays: true,
+                amenities: true,
+                notes: true,
+                isPublishedToMarketplace: true
+              }
+            }
           }
         }
       },
@@ -479,9 +513,28 @@ router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async 
         ...tenant,
         memberships: tenant.memberships.map((membership) => ({
           role: membership.role,
+          status: membership.status,
+          joinedAt: membership.joinedAt,
           propertyTitle: membership.listing.title,
+          address: membership.listing.address,
           city: membership.listing.city,
-          flatName: membership.subRoom ? membership.subRoom.name || membership.subRoom.roomName : null
+          pincode: membership.listing.pincode,
+          landlord: membership.listing.owner,
+          flat: membership.subRoom ? {
+            name: membership.subRoom.name || membership.subRoom.roomName,
+            floor: membership.subRoom.floor,
+            bhkSize: membership.subRoom.bhkSize,
+            areaSqFt: membership.subRoom.areaSqFt,
+            furnishing: membership.subRoom.furnishing,
+            capacity: membership.subRoom.capacity,
+            monthlyRent: decimal(membership.subRoom.monthlyRent),
+            securityDeposit: decimal(membership.subRoom.securityDeposit),
+            dailyLateFee: decimal(membership.subRoom.dailyLateFee),
+            gracePeriodDays: membership.subRoom.gracePeriodDays,
+            amenities: membership.subRoom.amenities,
+            notes: membership.subRoom.notes,
+            isPublishedToMarketplace: membership.subRoom.isPublishedToMarketplace
+          } : null
         }))
       }))
     });
@@ -937,7 +990,7 @@ async function uniqueRoomCode() {
 router.post("/landlord/rooms", requireAuth, requireRole("LANDLORD"), async (req, res) => {
   const schema = z.object({
     propertyId: z.string().optional(),
-    name: z.string().min(1),
+    name: z.string().trim().min(1),
     floor: z.string().min(1),
     bhkSize: z.string().min(1),
     areaSqFt: z.coerce.number().int().positive().optional(),
@@ -971,6 +1024,17 @@ router.post("/landlord/rooms", requireAuth, requireRole("LANDLORD"), async (req,
         securityDeposit: 0
       }
     });
+  }
+  const duplicate = await prisma.subRoom.findFirst({
+    where: {
+      listingId: property.id,
+      floor: parsed.data.floor,
+      name: { equals: parsed.data.name, mode: "insensitive" }
+    },
+    select: { id: true }
+  });
+  if (duplicate) {
+    return res.status(409).json({ error: "A flat with this name already exists on this floor in the selected property." });
   }
   const room = await prisma.subRoom.create({
     data: {

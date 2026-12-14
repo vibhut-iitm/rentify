@@ -100,6 +100,15 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
       }
     });
     flatId = flat.id;
+    await prisma.membership.create({
+      data: {
+        userId: tenant.id,
+        listingId: listing.id,
+        subRoomId: flat.id,
+        role: "TENANT",
+        status: "APPROVED"
+      }
+    });
     const roomMember = await prisma.roomMember.create({
       data: {
         subRoomId: flat.id,
@@ -181,7 +190,9 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
     const tenantDetails = await adminSession.get("/api/admin/dashboard-details?section=tenants").expect(200);
     const testTenant = tenantDetails.body.items.find((item) => item.id === tenant.id);
     assert.equal(testTenant.email, tenant.email);
-    assert.deepEqual(testTenant.memberships, []);
+    assert.equal(testTenant.memberships.length, 1);
+    assert.equal(testTenant.memberships[0].flat.name, "Test Flat");
+    assert.equal(testTenant.memberships[0].flat.areaSqFt, 900);
     assert.equal("passwordHash" in testTenant, false);
     await request(app).delete(`/api/admin/flats/${flat.id}`).expect(401);
     await adminSession.delete(`/api/admin/flats/${flat.id}`).expect(200);
@@ -418,6 +429,13 @@ test("landlord can generate flat bills and tenant payments update the member led
       monthlyRent: 1200
     }).expect(201);
     flatId = createdRoom.body.room.id;
+    const duplicateRoom = await landlordSession.post("/api/landlord/rooms").send({
+      name: " Billing Test Flat ",
+      floor: "1st Floor",
+      bhkSize: "1 BHK",
+      monthlyRent: 1200
+    }).expect(409);
+    assert.match(duplicateRoom.body.error, /already exists/i);
     await tenantSession.post("/api/tenant/join-room").send({ roomCode: createdRoom.body.room.roomCode }).expect(201);
     await secondTenantSession.post("/api/tenant/join-room").send({ roomCode: createdRoom.body.room.roomCode }).expect(201);
 

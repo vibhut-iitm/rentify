@@ -369,6 +369,17 @@ router.get("/admin/landlords", requireAuth, requireRole("ADMIN"), async (_req, r
   });
 });
 
+router.delete("/admin/flats/:flatId", requireAuth, requireRole("ADMIN"), async (req, res) => {
+  const flat = await prisma.subRoom.findUnique({
+    where: { id: req.params.flatId },
+    select: { id: true }
+  });
+  if (!flat) return res.status(404).json({ error: "Flat not found" });
+
+  await prisma.subRoom.delete({ where: { id: flat.id } });
+  res.json({ message: "Flat and its linked room records were deleted." });
+});
+
 router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async (req, res) => {
   const parsedSection = z.enum(["rooms", "members", "tenants", "paid", "pending"]).safeParse(req.query.section);
   if (!parsedSection.success) {

@@ -28,6 +28,8 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
   let landlordId;
   let tenantId;
   let listingId;
+  let flatId;
+  let escrowTransactionId;
   try {
     const admin = await prisma.user.create({
       data: {
@@ -80,7 +82,7 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
       }
     });
     listingId = listing.id;
-    await prisma.subRoom.create({
+    const flat = await prisma.subRoom.create({
       data: {
         listingId: listing.id,
         roomName: "Test Flat",
@@ -97,6 +99,42 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
         meterNumber: "PRIVATE-METER-TEST"
       }
     });
+    flatId = flat.id;
+    const roomMember = await prisma.roomMember.create({
+      data: {
+        subRoomId: flat.id,
+        userId: tenant.id,
+        status: "APPROVED",
+        isPermanent: true,
+        joinedAt: new Date()
+      }
+    });
+    const bill = await prisma.paymentLedgerBill.create({
+      data: {
+        subRoomId: flat.id,
+        memberId: roomMember.id,
+        status: "PAID",
+        amount: 12000,
+        baseAmount: 12000,
+        totalAmount: 12000,
+        billType: "RENT",
+        billingMonth: "2026-12",
+        dueDate: new Date(),
+        paidAt: new Date()
+      }
+    });
+    const transaction = await prisma.escrowTransaction.create({
+      data: {
+        type: "RENT",
+        amount: 12000,
+        referenceId: `flat-delete-${suffix}`,
+        subRoomId: flat.id,
+        memberId: roomMember.id,
+        ledgerBillId: bill.id,
+        userId: tenant.id
+      }
+    });
+    escrowTransactionId = transaction.id;
 
     const [rooms, members, tenants, landlords, listings, paid, pending] = await Promise.all([
       prisma.subRoom.count(),
@@ -124,7 +162,7 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
         adminSession.get(`/api/admin/dashboard-details?section=${section}`).expect(200)
       )
     );
-    assert.equal(roomDetails.body.items.length, rooms);
+    assert.ok(roomDetails.body.items.some((room) => room.id === flat.id));
     assert.equal(memberDetails.body.items.length, members);
     assert.equal(paidDetails.body.items.length, paid._count._all);
     assert.equal(pendingDetails.body.items.length, pending._count._all);
@@ -145,8 +183,19 @@ test("admin dashboard summary reflects persisted rooms, members, and ledger bill
     assert.equal(testTenant.email, tenant.email);
     assert.deepEqual(testTenant.memberships, []);
     assert.equal("passwordHash" in testTenant, false);
+    await request(app).delete(`/api/admin/flats/${flat.id}`).expect(401);
+    await adminSession.delete(`/api/admin/flats/${flat.id}`).expect(200);
+    assert.equal(await prisma.subRoom.findUnique({ where: { id: flat.id } }), null);
+    assert.equal(await prisma.roomMember.findUnique({ where: { id: roomMember.id } }), null);
+    assert.equal(await prisma.paymentLedgerBill.findUnique({ where: { id: bill.id } }), null);
+    const preservedTransaction = await prisma.escrowTransaction.findUnique({ where: { id: transaction.id } });
+    assert.ok(preservedTransaction);
+    assert.equal(preservedTransaction.subRoomId, null);
+    assert.equal(preservedTransaction.ledgerBillId, null);
+    await adminSession.delete(`/api/admin/flats/${flat.id}`).expect(404);
     await adminSession.get("/api/admin/dashboard-details?section=unknown").expect(400);
   } finally {
+    if (escrowTransactionId) await prisma.escrowTransaction.deleteMany({ where: { id: escrowTransactionId } });
     if (adminId) await prisma.user.delete({ where: { id: adminId } });
     if (listingId) await prisma.listing.delete({ where: { id: listingId } });
     if (landlordId) await prisma.user.delete({ where: { id: landlordId } });

@@ -18,6 +18,8 @@ export default function AdminLandlords() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [deletingFlatId, setDeletingFlatId] = useState("");
 
   useEffect(() => {
     api("/admin/landlords")
@@ -55,6 +57,31 @@ export default function AdminLandlords() {
     ), 0);
   }
 
+  async function deleteFlat(flat, listing) {
+    const confirmed = window.confirm(
+      `Permanently delete "${flat.name}" from ${listing.title}?\n\nIts linked room-member, meter-reading, and payment-ledger records will also be deleted. User accounts and transaction records will remain.`
+    );
+    if (!confirmed) return;
+
+    setError("");
+    setNotice("");
+    setDeletingFlatId(flat.id);
+    try {
+      await api(`/admin/flats/${flat.id}`, { method: "DELETE" });
+      setLandlords((current) => current.map((landlord) => ({
+        ...landlord,
+        listings: landlord.listings.map((item) => item.id === listing.id
+          ? { ...item, flats: item.flats.filter((currentFlat) => currentFlat.id !== flat.id) }
+          : item)
+      })));
+      setNotice(`${flat.name} was deleted.`);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setDeletingFlatId("");
+    }
+  }
+
   const money = (amount) => `₹${Number(amount || 0).toLocaleString("en-IN")}`;
   const date = (value) => new Date(value).toLocaleDateString("en-IN");
 
@@ -84,6 +111,7 @@ export default function AdminLandlords() {
         </button>
       </div>
       {error && <div className="alert" role="alert">{error}</div>}
+      {notice && <div className="success" role="status">{notice}</div>}
       {loading && <p className="empty-state">Loading landlord and property details…</p>}
       {!loading && !error && !visibleLandlords.length && <p className="empty-state">No matching landlord accounts found.</p>}
       <section className="admin-landlord-list" aria-label="Landlord accounts and properties">
@@ -129,6 +157,14 @@ export default function AdminLandlords() {
                       <span className="admin-flat-wide"><small>Amenities</small><b>{Array.isArray(flat.amenities) && flat.amenities.length ? flat.amenities.join(", ") : "Not specified"}</b></span>
                       <span className="admin-flat-wide"><small>Flat notes</small><b>{flat.notes || "No notes"}</b></span>
                     </div>
+                    <button
+                      className="admin-flat-delete"
+                      type="button"
+                      disabled={Boolean(deletingFlatId)}
+                      onClick={() => deleteFlat(flat, listing)}
+                    >
+                      {deletingFlatId === flat.id ? "Deleting…" : "Delete flat"}
+                    </button>
                   </div>
                 ))}
               </section>

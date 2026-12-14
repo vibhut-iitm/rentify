@@ -345,6 +345,10 @@ button, a { transition: .18s ease; }
 .admin-property-facts b { font-size: 13px; overflow-wrap: anywhere; }
 .admin-flat-details { display: grid; gap: 12px; border-top: 1px solid #e2e8f0; padding-top: 12px; }
 .admin-flat-wide { grid-column: 1 / -1; }
+.admin-flat-delete { justify-self: start; border: 1px solid #fecaca; border-radius: 8px; padding: 8px 12px; background: #fff; color: #b91c1c; font-weight: 700; cursor: pointer; }
+.admin-flat-delete:hover:not(:disabled), .admin-flat-delete:focus-visible { background: #fef2f2; border-color: #f87171; }
+.admin-flat-delete:focus-visible { outline: 2px solid #fca5a5; outline-offset: 2px; }
+.admin-flat-delete:disabled { opacity: .6; cursor: wait; }
 @media (max-width: 760px) {
   .admin-landlord-toolbar { align-items: stretch; flex-direction: column; }
   .admin-landlord-toolbar label { min-width: 0; }
@@ -353,7 +357,7 @@ button, a { transition: .18s ease; }
   .admin-property-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media print {
-  .navbar, .category-ribbon, .admin-landlord-actions, .admin-landlord-toolbar, .admin-kyc-heading, .kyc-request-list { display: none !important; }
+  .navbar, .category-ribbon, .admin-landlord-actions, .admin-landlord-toolbar, .admin-kyc-heading, .kyc-request-list, .admin-flat-delete { display: none !important; }
   .admin-landlords { max-width: none; padding: 0; }
   .admin-landlord-card, .admin-property-card { break-inside: avoid; box-shadow: none; }
   .admin-landlord-list { gap: 8px; }

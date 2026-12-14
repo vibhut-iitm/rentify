@@ -64,6 +64,10 @@ Tenant logins are `demo.tenant01@rentify.test` through `demo.tenant05@rentify.te
 
 Tenant accounts submit an identity document from the Tenant workspace. Platform admins can review, approve, or reject KYC requests directly in the Admin Dashboard; a separate KYC admin account is not needed. Sign in with the administrator account and open `/admin` to review submitted documents. Uploaded files are stored under `server/private-uploads/` and are excluded from Git.
 
+## Admin landlord inventory
+
+Platform admins can open **Landlord Properties** from the marketplace or **Landlord Accounts** from the Admin Dashboard to review and sort landlord, property, and flat details, then print the inventory. Deleting a flat requires confirmation; the associated room-member, meter-reading, and payment-ledger records are removed, while user accounts and escrow transaction records are retained.
+
 ## Validation
 
 The server integration tests expect the demo marketplace listing. To run them, use a disposable database only: `npm run db:seed` clears existing Rentify records before adding the demo data.

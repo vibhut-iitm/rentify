@@ -1,0 +1,184 @@
+import { useEffect, useState } from "react";
+import { Building2, Check, ExternalLink, Users, Wallet, X } from "lucide-react";
+import { api } from "../api";
+
+export default function AdminDashboard() {
+  const [requests, setRequests] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [detailView, setDetailView] = useState(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  async function load() {
+    try {
+      const [summaryResponse, requestsResponse] = await Promise.all([
+        api("/admin/dashboard-summary"),
+        api("/admin/kyc-requests")
+      ]);
+      setSummary(summaryResponse);
+      setRequests(requestsResponse.requests);
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  useEffect(() => { load(); }, []);
+
+  async function openDetails(section, title) {
+    setDetailView({ section, title, items: [], loading: true, error: "" });
+    try {
+      const response = await api(`/admin/dashboard-details?section=${section}`);
+      setDetailView((current) => current?.section === section
+        ? { ...current, items: response.items, loading: false }
+        : current);
+    } catch (requestError) {
+      setDetailView((current) => current?.section === section
+        ? { ...current, loading: false, error: requestError.message }
+        : current);
+    }
+  }
+
+  async function decide(userId, action) {
+    setError("");
+    setMessage("");
+    try {
+      await api(`/admin/kyc-requests/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action })
+      });
+      setMessage(`KYC request ${action === "APPROVE" ? "approved" : "rejected"}.`);
+      await load();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  const money = (amount) => `₹${Number(amount || 0).toLocaleString("en-IN")}`;
+  const date = (value) => value ? new Date(value).toLocaleDateString("en-IN") : "—";
+
+  return (
+    <main className="dashboard admin-dashboard">
+      <div className="dashboard-heading">
+        <div><span className="eyebrow">Platform administration</span><h1>Admin Dashboard</h1></div>
+      </div>
+      {error && <div className="alert">{error}</div>}
+      {message && <div className="success">{message}</div>}
+      <section className="metric-grid admin-metrics" aria-label="Platform totals">
+        <button className="admin-metric-card" type="button" onClick={() => openDetails("rooms", "All Rooms Created")}>
+          <Building2 /><span>Total Rooms Created</span><strong>{summary ? summary.totalRoomsCreated.toLocaleString("en-IN") : "—"}</strong><small>View room details</small>
+        </button>
+        <button className="admin-metric-card" type="button" onClick={() => openDetails("members", "Confirmed Permanent Members")}>
+          <Users /><span>Total Members</span><strong>{summary ? summary.totalConfirmedMembers.toLocaleString("en-IN") : "—"}</strong><small>View member details</small>
+        </button>
+        <button className="admin-metric-card" type="button" onClick={() => openDetails("paid", "Bills Already Paid")}>
+          <Wallet /><span>Bills Already Paid</span><strong>{summary ? `${summary.totalPaidBills.count.toLocaleString("en-IN")} · ${money(summary.totalPaidBills.amount)}` : "—"}</strong><small>View paid bills</small>
+        </button>
+        <button className="admin-metric-card" type="button" onClick={() => openDetails("pending", "Pending and Overdue Bills")}>
+          <Wallet /><span>Bills Pending</span><strong>{summary ? `${summary.totalPendingBills.count.toLocaleString("en-IN")} · ${money(summary.totalPendingBills.amount)}` : "—"}</strong><small>View outstanding bills</small>
+        </button>
+      </section>
+      <div className="section-heading admin-kyc-heading">
+        <div><h2>KYC review</h2><p>Review identity requests here with your platform admin account.</p></div>
+        <span>{requests.length} pending</span>
+      </div>
+      <section className="kyc-request-list">
+        {requests.map((request) => (
+          <article className="kyc-request-card" key={request.id}>
+            <div className="kyc-request-header">
+              <div><h2>{request.fullName}</h2><p>{request.email} · {request.phone}</p></div>
+              <span className="status-pill unpaid">Pending</span>
+            </div>
+            <dl>
+              <div><dt>Document type</dt><dd>{request.kycDocType || "Not specified"}</dd></div>
+              <div><dt>Document number</dt><dd>{request.kycDocNumber || "Not provided"}</dd></div>
+              <div><dt>Submitted</dt><dd>{new Date(request.updatedAt).toLocaleString("en-IN")}</dd></div>
+            </dl>
+            <a className="document-link" href={`/api/admin/kyc-requests/${request.id}/document`} target="_blank" rel="noreferrer">
+              View submitted document <ExternalLink size={15} />
+            </a>
+            <div className="member-actions">
+              <button className="approve-button" type="button" onClick={() => decide(request.id, "APPROVE")}><Check size={16} /> Verify identity</button>
+              <button className="reject-button" type="button" onClick={() => decide(request.id, "REJECT")}><X size={16} /> Reject</button>
+            </div>
+          </article>
+        ))}
+        {!requests.length && <p className="empty-state">No KYC requests are waiting for review.</p>}
+      </section>
+      {detailView && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="admin-detail-title">
+          <section className="modal-panel admin-details-modal">
+            <div className="modal-header">
+              <div><span className="eyebrow">Live platform records</span><h2 id="admin-detail-title">{detailView.title}</h2></div>
+              <button className="icon-close" type="button" onClick={() => setDetailView(null)} aria-label="Close details"><X size={20} /></button>
+            </div>
+            {detailView.loading && <p className="empty-state">Loading current records…</p>}
+            {detailView.error && <div className="alert">{detailView.error}</div>}
+            {!detailView.loading && !detailView.error && !detailView.items.length && <p className="empty-state">No matching records found.</p>}
+
+            {detailView.section === "rooms" && detailView.items.length > 0 && (
+              <div className="admin-detail-list">
+                {detailView.items.map((room) => (
+                  <article className="admin-detail-card" key={room.id}>
+                    <div className="admin-detail-card-heading"><h3>{room.propertyTitle} · {room.flatName}</h3><span className="bhk-pill">{room.bhkSize || "Flat"}</span></div>
+                    <p>{room.address}, {room.city}</p>
+                    <div className="admin-detail-facts">
+                      <span><small>Landlord</small><b>{room.landlordName}</b></span>
+                      <span><small>Floor / Furnishing</small><b>{room.floor || "—"} · {room.furnishing || "—"}</b></span>
+                      <span><small>Monthly rent</small><b>{money(room.monthlyRent)}</b></span>
+                      <span><small>Late-fee policy</small><b>{money(room.dailyLateFee)}/day · {room.gracePeriodDays} grace days</b></span>
+                      <span><small>Permanent members</small><b>{room.confirmedMembers}</b></span>
+                      <span><small>Pending join requests</small><b>{room.pendingRequests}</b></span>
+                      <span><small>Marketplace</small><b>{room.isPublishedToMarketplace ? "Published" : "Private"}</b></span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {detailView.section === "members" && detailView.items.length > 0 && (
+              <div className="admin-detail-list">
+                {detailView.items.map((member) => (
+                  <article className="admin-detail-card" key={member.id}>
+                    <div className="admin-detail-card-heading"><h3>{member.fullName}</h3><span className="status-pill paid">{member.role === "FLAT_ADMIN" ? "Flat Admin · Permanent" : "Permanent Member"}</span></div>
+                    <p>{member.email} · {member.phone}</p>
+                    <div className="admin-detail-facts">
+                      <span><small>Flat</small><b>{member.propertyTitle} · {member.flatName}</b></span>
+                      <span><small>Address</small><b>{member.address}, {member.city}</b></span>
+                      <span><small>Landlord</small><b>{member.landlordName}</b></span>
+                      <span><small>Floor</small><b>{member.floor || "—"}</b></span>
+                      <span><small>Joined</small><b>{date(member.joinedAt)}</b></span>
+                      <span><small>Total paid</small><b>{money(member.totalPaid)}</b></span>
+                      <span><small>Outstanding bills</small><b>{member.pendingBillCount}</b></span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {(detailView.section === "paid" || detailView.section === "pending") && detailView.items.length > 0 && (
+              <div className="admin-bill-table-wrap">
+                <table className="admin-bill-table">
+                  <thead><tr><th>Status</th><th>Member</th><th>Flat / Property</th><th>Bill</th><th>Base + late fee</th><th>Total</th><th>{detailView.section === "paid" ? "Paid" : "Due"}</th><th>Reference</th></tr></thead>
+                  <tbody>
+                    {detailView.items.map((bill) => (
+                      <tr key={bill.id}>
+                        <td><span className={`status-pill ${bill.status === "PAID" ? "paid" : "overdue"}`}>{bill.status}</span></td>
+                        <td>{bill.memberName}<small>{bill.memberEmail}</small></td>
+                        <td>{bill.propertyTitle} · {bill.flatName}<small>{bill.address}, {bill.city}</small></td>
+                        <td>{bill.billType}<small>{bill.billingMonth}</small></td>
+                        <td>{money(bill.baseAmount)}{bill.lateFeeAccrued > 0 && <small>+ {money(bill.lateFeeAccrued)} late fee</small>}</td>
+                        <td><strong>{money(bill.totalAmount)}</strong></td>
+                        <td>{date(detailView.section === "paid" ? bill.paidAt : bill.dueDate)}</td>
+                        <td>{bill.receiptRef || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </main>
+  );
+}

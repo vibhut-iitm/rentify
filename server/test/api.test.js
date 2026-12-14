@@ -1,0 +1,468 @@
+import "dotenv/config";
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { unlink } from "node:fs/promises";
+import path from "node:path";
+import bcrypt from "bcryptjs";
+import request from "supertest";
+import { prisma } from "../src/db.js";
+
+process.env.NODE_ENV = "test";
+const { default: app } = await import("../src/index.js");
+
+after(async () => {
+  await prisma.$disconnect();
+});
+
+test("health endpoint is available", async () => {
+  const response = await request(app).get("/api/health");
+  assert.equal(response.status, 200);
+  assert.equal(response.body.status, "ok");
+});
+
+test("admin dashboard summary reflects persisted rooms, members, and ledger bills", async () => {
+  const suffix = randomUUID();
+  const email = `admin-summary-${suffix}@example.test`;
+  let adminId;
+  try {
+    const admin = await prisma.user.create({
+      data: {
+        fullName: "Summary Test Admin",
+        username: `admin-summary-${suffix.slice(0, 8)}`,
+        email,
+        phone: `ADMIN-SUM-${suffix.slice(0, 12)}`,
+        accountType: "ADMIN",
+        kycStatus: "VERIFIED",
+        passwordHash: await bcrypt.hash("SummaryTest123!", 4)
+      }
+    });
+    adminId = admin.id;
+    const adminSession = request.agent(app);
+    await adminSession.post("/api/auth/login").send({ email, password: "SummaryTest123!" }).expect(200);
+
+    const [rooms, members, paid, pending] = await Promise.all([
+      prisma.subRoom.count(),
+      prisma.roomMember.count({ where: { status: "APPROVED", isPermanent: true } }),
+      prisma.paymentLedgerBill.aggregate({ where: { status: "PAID" }, _count: { _all: true }, _sum: { totalAmount: true } }),
+      prisma.paymentLedgerBill.aggregate({ where: { status: { in: ["PENDING", "OVERDUE"] } }, _count: { _all: true }, _sum: { totalAmount: true } })
+    ]);
+
+    const response = await adminSession.get("/api/admin/dashboard-summary").expect(200);
+    assert.equal(response.body.totalRoomsCreated, rooms);
+    assert.equal(response.body.totalConfirmedMembers, members);
+    assert.equal(response.body.totalPaidBills.count, paid._count._all);
+    assert.equal(response.body.totalPaidBills.amount, Number(paid._sum.totalAmount || 0));
+    assert.equal(response.body.totalPendingBills.count, pending._count._all);
+    assert.equal(response.body.totalPendingBills.amount, Number(pending._sum.totalAmount || 0));
+
+    const [roomDetails, memberDetails, paidDetails, pendingDetails] = await Promise.all(
+      ["rooms", "members", "paid", "pending"].map((section) =>
+        adminSession.get(`/api/admin/dashboard-details?section=${section}`).expect(200)
+      )
+    );
+    assert.equal(roomDetails.body.items.length, rooms);
+    assert.equal(memberDetails.body.items.length, members);
+    assert.equal(paidDetails.body.items.length, paid._count._all);
+    assert.equal(pendingDetails.body.items.length, pending._count._all);
+    assert.ok(roomDetails.body.items.every((room) => !("roomCode" in room)));
+    assert.ok(memberDetails.body.items.every((member) => member.propertyTitle && member.flatName));
+    assert.ok(paidDetails.body.items.every((bill) => bill.status === "PAID" && bill.memberName));
+    assert.ok(pendingDetails.body.items.every((bill) => ["PENDING", "OVERDUE"].includes(bill.status)));
+    await adminSession.get("/api/admin/dashboard-details?section=unknown").expect(400);
+  } finally {
+    if (adminId) await prisma.user.delete({ where: { id: adminId } });
+  }
+});
+
+test("seeded marketplace listing is public", async () => {
+  const response = await request(app).get("/api/marketplace/listings?city=Prayagraj&bhkSize=2%20BHK&search=GreenView");
+  assert.equal(response.status, 200);
+  const listing = response.body.listings.find((item) => item.propertyTitle.includes("GreenView"));
+  assert.ok(listing);
+  assert.equal(listing.bhkSize, "2 BHK");
+  assert.equal("roomCode" in listing, false);
+  const detail = await request(app).get(`/api/marketplace/flats/${listing.id}`);
+  assert.equal(detail.status, 200);
+  assert.equal("roomCode" in detail.body.listing, false);
+});
+
+test("signup assigns landlord and tenant workspaces", async () => {
+  const suffix = randomUUID();
+  const createdUsers = [];
+  try {
+    for (const [accountType, expectedWorkspace] of [
+      ["LANDLORD", "landlord"],
+      ["TENANT", "tenant"]
+    ]) {
+      const email = `${accountType.toLowerCase()}-${suffix}@example.test`;
+      const response = await request(app).post("/api/auth/register").send({
+        fullName: "Rentify Test",
+        username: `${accountType.toLowerCase()}-${suffix.slice(0, 8)}`,
+        email,
+        phone: `SIGNUP-${suffix.slice(0, 12)}-${accountType}`,
+        password: "TestPassword123!",
+        accountType
+      });
+      assert.equal(response.status, 201);
+      assert.equal(response.body.user.defaultWorkspace, expectedWorkspace);
+      createdUsers.push(response.body.user.id);
+    }
+  } finally {
+    if (createdUsers.length) await prisma.user.deleteMany({ where: { id: { in: createdUsers } } });
+  }
+});
+
+test("sign in accepts a username or email identifier", async () => {
+  const suffix = randomUUID();
+  const username = `login-${suffix.slice(0, 12)}`;
+  const email = `login-${suffix}@example.test`;
+  const password = "LoginTest123!";
+  let userId;
+
+  try {
+    const registration = await request(app).post("/api/auth/register").send({
+      fullName: "Login Test User",
+      username,
+      email,
+      phone: `LOGIN-${suffix.slice(0, 12)}`,
+      password
+    }).expect(201);
+    userId = registration.body.user.id;
+
+    const usernameLogin = await request(app).post("/api/auth/login")
+      .send({ identifier: username, password })
+      .expect(200);
+    assert.equal(usernameLogin.body.user.username, username);
+
+    const emailLogin = await request(app).post("/api/auth/login")
+      .send({ email, password })
+      .expect(200);
+    assert.equal(emailLogin.body.user.email, email);
+
+    await request(app).post("/api/auth/login")
+      .send({ username: username.toUpperCase(), password })
+      .expect(200);
+    await request(app).post("/api/auth/register").send({
+      fullName: "Duplicate Username",
+      username: username.toUpperCase(),
+      email: `duplicate-${suffix}@example.test`,
+      phone: `DUPLICATE-${suffix.slice(0, 12)}`,
+      password
+    }).expect(409);
+  } finally {
+    if (userId) await prisma.user.delete({ where: { id: userId } });
+  }
+});
+
+test("tenant KYC can be submitted and manually approved by an admin", async () => {
+  const suffix = randomUUID();
+  const tenantEmail = `kyc-tenant-${suffix}@example.test`;
+  const adminEmail = `kyc-admin-${suffix}@example.test`;
+  const tenantPassword = "TenantPassword123!";
+  const adminPassword = "AdminPassword123!";
+  let tenantId;
+  let adminId;
+  let documentPath;
+
+  try {
+    const registration = await request(app).post("/api/auth/register").send({
+      fullName: "KYC Flow Tenant",
+      username: `kyc-tenant-${suffix.slice(0, 8)}`,
+      email: tenantEmail,
+      phone: `KYC-TENANT-${suffix.slice(0, 12)}`,
+      password: tenantPassword,
+      accountType: "TENANT"
+    });
+    assert.equal(registration.status, 201);
+    tenantId = registration.body.user.id;
+
+    const admin = await prisma.user.create({
+      data: {
+        fullName: "KYC Test Admin",
+        username: `kyc-admin-${suffix.slice(0, 8)}`,
+        email: adminEmail,
+        phone: `KYC-ADMIN-${suffix.slice(0, 12)}`,
+        accountType: "ADMIN",
+        kycStatus: "VERIFIED",
+        passwordHash: await bcrypt.hash(adminPassword, 4)
+      }
+    });
+    adminId = admin.id;
+
+    const tenantSession = request.agent(app);
+    await tenantSession.post("/api/auth/login").send({ email: tenantEmail, password: tenantPassword }).expect(200);
+    const submission = await tenantSession
+      .post("/api/auth/kyc-verify")
+      .field("docType", "GOVT_ID")
+      .field("docNumber", "TEST123456")
+      .attach("document", Buffer.from("%PDF-1.4 test document"), {
+        filename: "test-id.pdf",
+        contentType: "application/pdf"
+      })
+      .expect(200);
+    assert.equal(submission.body.kycStatus, "PENDING");
+
+    const adminSession = request.agent(app);
+    await adminSession.post("/api/auth/login").send({ email: adminEmail, password: adminPassword }).expect(200);
+    const queue = await adminSession.get("/api/admin/kyc-requests").expect(200);
+    assert.ok(queue.body.requests.some((item) => item.id === tenantId));
+    const document = await adminSession.get(`/api/admin/kyc-requests/${tenantId}/document`);
+    assert.equal(document.status, 200);
+
+    const decision = await adminSession
+      .patch(`/api/admin/kyc-requests/${tenantId}`)
+      .send({ action: "APPROVE" })
+      .expect(200);
+    assert.equal(decision.body.user.kycStatus, "VERIFIED");
+    const currentUser = await tenantSession.get("/api/auth/me").expect(200);
+    assert.equal(currentUser.body.user.kycStatus, "VERIFIED");
+  } finally {
+    if (tenantId) {
+      const tenant = await prisma.user.findUnique({ where: { id: tenantId }, select: { kycDocImageUrl: true } });
+      if (tenant?.kycDocImageUrl) {
+        documentPath = path.resolve("private-uploads/kyc", path.basename(tenant.kycDocImageUrl));
+        await unlink(documentPath).catch(() => {});
+      }
+    }
+    await prisma.user.deleteMany({ where: { id: { in: [tenantId, adminId].filter(Boolean) } } });
+  }
+});
+
+test("landlord can generate flat bills and tenant payments update the member ledger", async () => {
+  const suffix = randomUUID();
+  const landlordEmail = `billing-landlord-${suffix}@example.test`;
+  const tenantEmail = `billing-tenant-${suffix}@example.test`;
+  const secondTenantEmail = `billing-tenant-two-${suffix}@example.test`;
+  const password = "BillingTest123!";
+  let landlordId;
+  let tenantId;
+  let secondTenantId;
+  let flatId;
+
+  try {
+    const landlordRegistration = await request(app).post("/api/auth/register").send({
+      fullName: "Billing Test Landlord",
+      username: `billing-landlord-${suffix.slice(0, 8)}`,
+      email: landlordEmail,
+      phone: `BILLING-LANDLORD-${suffix.slice(0, 8)}`,
+      password,
+      accountType: "LANDLORD"
+    }).expect(201);
+    landlordId = landlordRegistration.body.user.id;
+
+    const tenantRegistration = await request(app).post("/api/auth/register").send({
+      fullName: "Billing Test Tenant",
+      username: `billing-tenant-${suffix.slice(0, 8)}`,
+      email: tenantEmail,
+      phone: `BILLING-TENANT-${suffix.slice(0, 8)}`,
+      password,
+      accountType: "TENANT"
+    }).expect(201);
+    tenantId = tenantRegistration.body.user.id;
+    await prisma.user.update({ where: { id: tenantId }, data: { kycStatus: "VERIFIED" } });
+
+    const secondTenantRegistration = await request(app).post("/api/auth/register").send({
+      fullName: "Billing Test Tenant Two",
+      username: `billing-tenant2-${suffix.slice(0, 8)}`,
+      email: secondTenantEmail,
+      phone: `BILLING-TENANT2-${suffix.slice(0, 8)}`,
+      password,
+      accountType: "TENANT"
+    }).expect(201);
+    secondTenantId = secondTenantRegistration.body.user.id;
+    await prisma.user.update({ where: { id: secondTenantId }, data: { kycStatus: "VERIFIED" } });
+
+    const landlordSession = request.agent(app);
+    await landlordSession.post("/api/auth/login").send({ email: landlordEmail, password }).expect(200);
+    const tenantSession = request.agent(app);
+    await tenantSession.post("/api/auth/login").send({ email: tenantEmail, password }).expect(200);
+    const secondTenantSession = request.agent(app);
+    await secondTenantSession.post("/api/auth/login").send({ email: secondTenantEmail, password }).expect(200);
+
+    const createdRoom = await landlordSession.post("/api/landlord/rooms").send({
+      name: "Billing Test Flat",
+      floor: "1st Floor",
+      bhkSize: "1 BHK",
+      monthlyRent: 1200
+    }).expect(201);
+    flatId = createdRoom.body.room.id;
+    await tenantSession.post("/api/tenant/join-room").send({ roomCode: createdRoom.body.room.roomCode }).expect(201);
+    await secondTenantSession.post("/api/tenant/join-room").send({ roomCode: createdRoom.body.room.roomCode }).expect(201);
+
+    const pending = await landlordSession.get(`/api/landlord/flats/${flatId}/members`).expect(200);
+    const joinRequest = pending.body.pendingRequests.find((member) => member.userId === tenantId);
+    const secondJoinRequest = pending.body.pendingRequests.find((member) => member.userId === secondTenantId);
+    assert.ok(joinRequest && secondJoinRequest);
+    await landlordSession.patch(`/api/landlord/memberships/${joinRequest.id}/decision`).send({ action: "APPROVE" }).expect(200);
+    await landlordSession.patch(`/api/landlord/memberships/${secondJoinRequest.id}/decision`).send({ action: "APPROVE" }).expect(200);
+    await landlordSession.patch(`/api/landlord/flats/${flatId}/members/${joinRequest.id}/role`).send({ role: "FLAT_ADMIN" }).expect(200);
+    const flatAdminContext = await tenantSession.get("/api/auth/me").expect(200);
+    assert.equal(flatAdminContext.body.user.isFlatAdmin, true);
+    const flatAdminWorkspace = await tenantSession.get("/api/flat-admin/flats").expect(200);
+    assert.ok(flatAdminWorkspace.body.flats.some((flat) => flat.id === flatId));
+
+    await tenantSession.post(`/api/landlord/flats/${flatId}/splits`).send({
+      rentShares: { [tenantId]: 70, [secondTenantId]: 25 },
+      utilityShares: { [tenantId]: 60, [secondTenantId]: 40 }
+    }).expect(400);
+    await tenantSession.post(`/api/landlord/flats/${flatId}/splits`).send({
+      rentShares: { [tenantId]: 75, [secondTenantId]: 25 },
+      utilityShares: { [tenantId]: 60, [secondTenantId]: 40 }
+    }).expect(200);
+    const generated = await landlordSession.post(`/api/landlord/flats/${flatId}/generate-bills`).send({
+      billingMonth: "2026-12",
+      dueDate: "2026-12-31",
+      waterAmount: 0,
+      maintenanceAmount: 0
+    }).expect(201);
+    assert.equal(generated.body.bills.length, 2);
+    assert.deepEqual(generated.body.bills.map((bill) => bill.amount).sort((a, b) => a - b), [300, 900]);
+    await landlordSession.post(`/api/landlord/flats/${flatId}/generate-bills`).send({
+      billingMonth: "2026-12",
+      dueDate: "2026-12-31"
+    }).expect(409);
+
+    const meterReading = await landlordSession.post(`/api/landlord/flats/${flatId}/meter-reading`).send({
+      billingMonth: "2026-12",
+      previousReading: 1200,
+      currentReading: 1350,
+      ratePerUnit: 8,
+      dueDate: "2026-12-31"
+    }).expect(201);
+    assert.equal(meterReading.body.reading.unitsConsumed, 150);
+    assert.equal(meterReading.body.reading.totalElectricityAmount, 1200);
+    assert.equal(meterReading.body.bills.length, 2);
+    assert.deepEqual(meterReading.body.bills.map((bill) => bill.amount).sort((a, b) => a - b), [480, 720]);
+    const flatDetails = await landlordSession.get(`/api/landlord/flats/${flatId}/members`).expect(200);
+    assert.equal(flatDetails.body.flat.latestMeterReading.currentReading, 1350);
+    await landlordSession.post(`/api/landlord/flats/${flatId}/meter-reading`).send({
+      billingMonth: "2026-12",
+      currentReading: 1200,
+      ratePerUnit: 8,
+      dueDate: "2026-12-31"
+    }).expect(400);
+
+    const tenantRooms = await tenantSession.get("/api/tenant/my-rooms").expect(200);
+    const bills = tenantRooms.body.rooms[0].bills;
+    assert.equal(bills.length, 2);
+    assert.ok(bills.every((bill) => bill.status === "PENDING"));
+    const secondTenantRooms = await secondTenantSession.get("/api/tenant/my-rooms").expect(200);
+    const secondTenantBills = secondTenantRooms.body.rooms[0].bills;
+    assert.equal(secondTenantBills.length, 2);
+
+    const rentPayment = await tenantSession.post(`/api/tenant/bills/${bills.find((bill) => bill.billType === "RENT").id}/pay`).send({}).expect(200);
+    assert.match(rentPayment.body.receiptRef, /^TXN-202612-[A-F0-9]{8}$/);
+    assert.equal(rentPayment.body.disbursed, false);
+    const electricityPayment = await tenantSession.post(`/api/tenant/bills/${bills.find((bill) => bill.billType === "ELECTRICITY").id}/pay`).send({}).expect(200);
+    assert.equal(electricityPayment.body.bill.status, "PAID");
+    assert.equal(electricityPayment.body.disbursed, false);
+    await tenantSession.post(`/api/tenant/bills/${electricityPayment.body.bill.id}/pay`).send({}).expect(409);
+
+    const secondRentPayment = await secondTenantSession.post(`/api/tenant/bills/${secondTenantBills.find((bill) => bill.billType === "RENT").id}/pay`).send({}).expect(200);
+    assert.equal(secondRentPayment.body.disbursed, false);
+    const finalPayment = await secondTenantSession.post(`/api/tenant/bills/${secondTenantBills.find((bill) => bill.billType === "ELECTRICITY").id}/pay`).send({}).expect(200);
+    assert.equal(finalPayment.body.disbursed, true);
+
+    const summary = await landlordSession.get("/api/landlord/dashboard-summary").expect(200);
+    assert.equal(summary.body.totalPaidBills.count, 4);
+    assert.equal(summary.body.totalPaidBills.amount, 2400);
+    const ledger = await landlordSession.get(`/api/landlord/flats/${flatId}/members/${tenantId}/bills`).expect(200);
+    assert.equal(ledger.body.paidBills.length, 2);
+    assert.ok(ledger.body.paidBills.every((bill) => bill.receiptRef.startsWith("TXN-202612-")));
+    const paidRent = bills.find((bill) => bill.billType === "RENT");
+    const tenantReceipt = await tenantSession.get(`/api/bills/${paidRent.id}/receipt.pdf`).expect(200);
+    assert.match(tenantReceipt.headers["content-type"], /application\/pdf/);
+    assert.match(tenantReceipt.headers["content-disposition"], /Rentify-Receipt-TXN-202612-/);
+    assert.ok(tenantReceipt.body.length > 500);
+    await landlordSession.get(`/api/bills/${paidRent.id}/receipt.pdf`).expect(200);
+    await secondTenantSession.get(`/api/bills/${paidRent.id}/receipt.pdf`).expect(403);
+  } finally {
+    if (flatId) await prisma.escrowTransaction.deleteMany({ where: { subRoomId: flatId } });
+    if (landlordId) await prisma.listing.deleteMany({ where: { ownerId: landlordId } });
+    await prisma.user.deleteMany({ where: { id: { in: [landlordId, tenantId, secondTenantId].filter(Boolean) } } });
+  }
+});
+
+test("flat late fees respect grace periods and accrue once per Kolkata day", async () => {
+  const suffix = randomUUID();
+  const landlordEmail = `late-landlord-${suffix}@example.test`;
+  const tenantEmail = `late-tenant-${suffix}@example.test`;
+  const password = "LateFeeTest123!";
+  let landlordId;
+  let tenantId;
+  let flatId;
+
+  try {
+    const landlordRegistration = await request(app).post("/api/auth/register").send({
+      fullName: "Late Fee Test Landlord",
+      username: `late-landlord-${suffix.slice(0, 8)}`,
+      email: landlordEmail,
+      phone: `LATE-LANDLORD-${suffix.slice(0, 8)}`,
+      password,
+      accountType: "LANDLORD"
+    }).expect(201);
+    landlordId = landlordRegistration.body.user.id;
+
+    const tenantRegistration = await request(app).post("/api/auth/register").send({
+      fullName: "Late Fee Test Tenant",
+      username: `late-tenant-${suffix.slice(0, 8)}`,
+      email: tenantEmail,
+      phone: `LATE-TENANT-${suffix.slice(0, 8)}`,
+      password,
+      accountType: "TENANT"
+    }).expect(201);
+    tenantId = tenantRegistration.body.user.id;
+    await prisma.user.update({ where: { id: tenantId }, data: { kycStatus: "VERIFIED" } });
+
+    const landlordSession = request.agent(app);
+    const tenantSession = request.agent(app);
+    await landlordSession.post("/api/auth/login").send({ email: landlordEmail, password }).expect(200);
+    await tenantSession.post("/api/auth/login").send({ email: tenantEmail, password }).expect(200);
+    const createdRoom = await landlordSession.post("/api/landlord/rooms").send({
+      name: "Late Fee Test Flat",
+      floor: "Ground Floor",
+      bhkSize: "1 RK",
+      monthlyRent: 1000,
+      dailyLateFee: 25,
+      gracePeriodDays: 2
+    }).expect(201);
+    flatId = createdRoom.body.room.id;
+    await tenantSession.post("/api/tenant/join-room").send({ roomCode: createdRoom.body.room.roomCode }).expect(201);
+    const pending = await landlordSession.get(`/api/landlord/flats/${flatId}/members`).expect(200);
+    await landlordSession.patch(`/api/landlord/memberships/${pending.body.pendingRequests[0].id}/decision`).send({ action: "APPROVE" }).expect(200);
+
+    await landlordSession.post(`/api/landlord/flats/${flatId}/generate-bills`).send({
+      billingMonth: "2020-01",
+      dueDate: "2020-01-01"
+    }).expect(201);
+    const overdueBill = await prisma.paymentLedgerBill.findFirst({
+      where: { subRoomId: flatId, billingMonth: "2020-01", billType: "RENT" }
+    });
+    await landlordSession.post("/api/admin/run-late-fees").send({ flatId }).expect(200);
+    const firstRun = await prisma.paymentLedgerBill.findUnique({ where: { id: overdueBill.id } });
+    assert.equal(firstRun.status, "OVERDUE");
+    assert.equal(Number(firstRun.lateFeeAccrued), 25);
+    assert.equal(Number(firstRun.totalAmount), 1025);
+
+    await landlordSession.post("/api/admin/run-late-fees").send({ flatId }).expect(200);
+    const secondRun = await prisma.paymentLedgerBill.findUnique({ where: { id: overdueBill.id } });
+    assert.equal(Number(secondRun.lateFeeAccrued), 25);
+
+    const futureDueDate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    await landlordSession.post(`/api/landlord/flats/${flatId}/generate-bills`).send({
+      billingMonth: "2030-01",
+      dueDate: futureDueDate
+    }).expect(201);
+    await landlordSession.post("/api/admin/run-late-fees").send({ flatId }).expect(200);
+    const gracePeriodBill = await prisma.paymentLedgerBill.findFirst({
+      where: { subRoomId: flatId, billingMonth: "2030-01", billType: "RENT" }
+    });
+    assert.equal(gracePeriodBill.status, "PENDING");
+    assert.equal(Number(gracePeriodBill.lateFeeAccrued), 0);
+  } finally {
+    if (flatId) await prisma.escrowTransaction.deleteMany({ where: { subRoomId: flatId } });
+    if (landlordId) await prisma.listing.deleteMany({ where: { ownerId: landlordId } });
+    await prisma.user.deleteMany({ where: { id: { in: [landlordId, tenantId].filter(Boolean) } } });
+  }
+});

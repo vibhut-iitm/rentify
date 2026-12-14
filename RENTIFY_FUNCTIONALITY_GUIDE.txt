@@ -1,0 +1,204 @@
+RENTIFY
+WORKING FUNCTIONALITY AND STEP-BY-STEP GUIDE
+Last reviewed: 14 December 2026
+
+PURPOSE AND SCOPE
+
+This guide describes what is implemented in the current Rentify PERN application, how to use the working flows, and what is still a prototype or not connected to the user interface. It does not describe planned features as if they were already available.
+
+
+1. OPENING THE LOCAL APPLICATION
+
+1. Start the project services using the documented local setup.
+2. Open the frontend at:
+   http://127.0.0.1:1122
+3. The backend API runs on port 5000. Its health endpoint is:
+   http://127.0.0.1:5000/api/health
+4. The application stores account, property, room, membership, and bill data in its configured PostgreSQL/Supabase database.
+
+Use port 1122 for the current frontend. A browser tab left open at port 5173 may show a stale or unrelated development server.
+
+
+2. VISITOR / MARKETPLACE FLOW
+
+1. Open the home page without signing in.
+2. The page loads published flats and rooms from the database.
+3. Use the search field, city selector, BHK/category tiles, furnishing filter, and maximum-rent field. Results refresh as filters change.
+4. Select a card to view its address, specifications, amenities, rent, security deposit, landlord, and late-fee policy.
+5. To request membership, sign in as a tenant, complete KYC, and enter the room code provided privately by the landlord. Public listing results and details never include room codes.
+
+Marketplace limits: browsing and filtering are live, but there is no separate landlord inquiry/messaging service or instant booking. A tenant still needs the private room code to submit a join request.
+
+
+3. CREATE AN ACCOUNT, SIGN IN, AND SIGN OUT
+
+Create a tenant/member or landlord account:
+1. Select the account/sign-in control and choose the create-account option.
+2. Select "Member / Tenant" or "Landlord".
+3. Enter full name, username, email, phone number, and password. Usernames are unique and contain 3-30 letters, numbers, underscores, or hyphens.
+4. Submit the form. The account is created and the application signs the user in.
+5. The user is routed to the workspace assigned to their account and memberships.
+
+Sign in:
+1. Enter the account email address or username and password.
+2. Submit the form.
+3. Rentify opens the user's default workspace: landlord, tenant, flat-admin, or platform-admin.
+
+Sign out:
+1. Select the signed-in profile control in the top navigation.
+2. The session cookies are cleared and the user returns to the public home page.
+
+Notes:
+- Public account creation permits tenant/member and landlord roles. It does not permit self-registering as a platform administrator.
+- Passwords are stored as password hashes, not as readable database values.
+- Login accepts either the account email address or username. New email addresses are not confirmed by an email-verification service.
+- A landlord dashboard link and a flat-admin dashboard are different roles/workspaces. A flat admin is not automatically a platform administrator.
+
+
+4. TENANT KYC SUBMISSION AND ADMIN REVIEW
+
+Tenant submission:
+1. Sign in as a tenant whose KYC status is not VERIFIED.
+2. Open the Tenant workspace. The KYC form appears instead of room joining.
+3. Select the document type, enter its number, and upload a JPG, PNG, or PDF file up to 5 MB.
+4. Submit the form. The request moves to PENDING and the tenant sees a waiting-for-review message.
+5. The document number is stored in masked form (only its final four characters are retained in the displayed masked value). The uploaded file is stored in the server's private upload directory.
+
+Administrator review:
+1. Sign in with an administrator account created by the project administrator setup process.
+2. Open the Admin Dashboard (route /admin). Its room, confirmed permanent member, paid-bill, and pending-bill totals are queried from the current database ledger.
+3. Select a total card to open its live records: room cards show flat/property, landlord, rent, fee policy, and member/request counts; member cards show contact details, flat/property, landlord, payment totals, and outstanding bill counts; bill cards show member, flat/property, category/month, base amount, late fees, total, dates, status, and receipt reference.
+4. Close the record view and review the tenant information and submitted document in KYC review.
+5. Choose "Verify identity" or "Reject".
+6. On approval, the tenant's KYC status becomes VERIFIED. On rejection, it becomes REJECTED. The tenant can see the updated status after the account state is refreshed.
+
+KYC limitations:
+- This is a manual review workflow. It does not connect to a government identity provider and does not perform OCR or automated identity checks.
+- File access is protected by the administrator role in the API. Files are stored on the server disk; there is no external document-vault service.
+- Tenant operations that require verified status, including joining a room, are blocked until KYC is approved.
+
+
+5. LANDLORD PROPERTY AND ROOM MANAGEMENT
+
+Create the first apartment/building and flat:
+1. Sign in as a landlord and open the Landlord Dashboard.
+2. Select "Create Room / Flat".
+3. In "Apartment / Building", select "+ Create a new apartment / building".
+4. Enter the apartment/building name, address, city, and any optional PIN code and floor count.
+5. Enter the flat/room name, floor, BHK type, and monthly rent. Area, furnishing, deposit, meter number, amenities, and notes are optional. Set the daily late fee and grace period, and choose whether to publish the flat in the marketplace.
+6. Submit "Create Room".
+7. Rentify creates the property group and its room/flat, then displays a generated room code. Copy and share this code with prospective tenants.
+
+Create another flat in an existing apartment:
+1. Select the apartment/building card.
+2. Select "Add Flat" or "Create Room / Flat". Use "Edit Flat" from the flat detail view to update unit details, late-fee policy, or marketplace visibility later.
+3. Choose the existing apartment/building and enter the flat details.
+4. Submit and copy the new room code.
+
+Landlord dashboard overview:
+- Summary cards show total rooms, confirmed permanent members, paid bill count/value, and pending bill count/value for the landlord's room hierarchy.
+- Select a property card to view its flats.
+- A flat card shows its name, floor, configuration, furnishing, rent, configured late fee/grace period, room code, join-request count, and confirmed-member count.
+- Room codes can be copied from the dashboard.
+
+Review member requests:
+1. Open a flat card.
+2. Review requests in "Pending Join Requests".
+3. Select "Approve — Make Permanent" to approve the tenant, or "Reject" to reject the request.
+4. Approved members appear in "Confirmed Permanent Members".
+5. Select a confirmed member to open their payment ledger, which separates paid bills from pending bills when ledger entries exist.
+6. Use "Make Flat Admin" or "Remove Flat Admin" to designate which permanent member can manage that flat's split percentages.
+
+Capacity note: the interface describes member capacity as unlimited, and the room-join endpoint does not reject a request based on capacity. A capacity value is still stored in the database, but no capacity enforcement is currently applied.
+
+Create monthly bills and electricity charges:
+1. Open a flat's detail view. At least one tenant must be an approved permanent member.
+2. Select "Generate Monthly Bills".
+3. Choose the billing month and due date. Monthly rent comes from the flat's configured rent. Water and maintenance are optional flat-level amounts.
+4. Review the per-member preview. Rent uses configured rent-share percentages when all permanent members have valid shares totaling 100%; optional utilities use configured utility-share percentages or an equal split when no custom utility split exists.
+5. Submit. Rent and any selected fixed charges appear as pending bills in the tenant bill list and member ledger. Duplicate bill types for the same flat/month are rejected.
+6. To add electricity, select "Enter Meter Reading". The previous reading is pre-filled from the flat's latest reading (or 0) and can be edited. Enter the current reading, rate per kWh, billing month, and due date.
+7. Review the units-consumed, total-electricity, and per-member preview, then save. The reading is logged against the flat and pending electricity bills for that month are created or recalculated. A settled electricity bill cannot be revised.
+
+
+6. TENANT ROOM JOINING AND ROOM STATUS
+
+1. Sign in as a tenant and complete KYC.
+2. After KYC is approved, open the Tenant workspace.
+3. Enter the room code supplied by the landlord and submit the join request.
+4. The request appears in the landlord's pending requests.
+5. The tenant sees a pending status while waiting.
+6. If approved, the tenant sees the room as a permanent membership and can view the room's rent and any bill-ledger entries available for that membership.
+7. If rejected, the tenant sees the rejected status. The backend permits a rejected request to be submitted again.
+8. For a PENDING or OVERDUE bill, select "Pay" and confirm the exact amount and bill type. The simulated payment changes its status to PAID, records the paid time and a TXN receipt reference, and removes the Pay action for that row.
+
+The room code connects the request to a flat; it does not automatically approve the tenant.
+
+
+7. FLAT-ADMIN SPLIT CONFIGURATION
+
+1. A landlord designates an approved permanent member as a flat admin from the flat detail page.
+2. Open the Flat Admin workspace and select the flat to configure.
+3. Set rent-share and utility-share percentages for every approved permanent member.
+4. Save the rules. Both sets must total exactly 100%; the rules can be edited again later.
+5. Landlords can also select "Configure Split Rules" from the flat detail page.
+6. Monthly rent, electricity, water, and maintenance bills use these same RoomMember percentages. If no custom split exists for a charge type, it is divided equally. Partial split configurations must be completed before billing.
+
+
+8. BILLING, METER READINGS, LATE FEES, AND PAYMENT STATUS
+
+Implemented billing backend:
+- The landlord flat screen accepts manual meter readings, calculates units since the previous reading, and multiplies by the entered per-unit rate. Readings are stored against the flat, and the latest reading is used to pre-fill the next form.
+- The landlord flat screen generates monthly rent bills and optional water/maintenance bills for approved permanent members. Rent and utility charges use valid configured member shares when available, or are divided equally.
+- Electricity bills are created or updated for the selected flat/month. Paid bills are protected from being overwritten, and duplicate monthly rent generation is rejected.
+- A scheduled job runs at 00:05 Asia/Kolkata and applies the flat's daily late fee to unpaid flat-ledger bills after the due date plus grace period. Each bill is charged at most once per Asia/Kolkata calendar day; paid bills are skipped.
+- An administrator can run `POST /api/admin/run-late-fees` for a demo/manual check. In development, a landlord may trigger their own flat by including `{ "flatId": "..." }`. Repeating a trigger the same day does not charge that flat bill twice.
+- Tenant bill rows and landlord member ledgers show the base amount, accrued late fee, and resulting total.
+- The tenant's room bill list has a Pay action for PENDING and OVERDUE bills. It records a simulated payment, timestamp, TXN receipt reference, and escrow-ledger collection entry.
+- When all ledger bills for a flat and billing month are PAID, the backend records a simulated disbursement entry for the landlord. The landlord's paid-bill summary and member ledger read the same flat bill records, so the paid count, amount, and receipt appear there.
+- Paid bills have a downloadable A4 PDF payment/HRA receipt. The receipt includes tenant and landlord/property details, masked KYC ID, billing category/month, base amount, late fee, total, payment timestamp, and transaction reference. Only the paying tenant or owning landlord can download it.
+
+Important limitations:
+- Payment and disbursement records are application/database simulations. There is no live UPI/payment-gateway integration, regulated escrow wallet, or bank transfer.
+- HRA receipts are generated from Rentify's payment data and are not tax advice or proof of a government-verified rent payment.
+
+
+9. CURRENTLY NOT IMPLEMENTED OR NOT CONNECTED
+
+The following items may be part of the product plan, but are not working end-to-end in the current application:
+- Real UPI or payment-gateway collection, real escrow custody, and automatic bank payout.
+- OCR-based meter reading or automated meter-photo verification.
+- Automated parent payment links.
+- SMS, WhatsApp, or push reminders.
+- Security-deposit custody and move-in/move-out photo checklists.
+- A rental reliability badge or credit score shown in the marketplace.
+- Marketplace inquiries/messaging and booking without a room code.
+- Automated account email verification.
+
+
+10. VERIFICATION PERFORMED
+
+The current implementation has been checked with:
+- Backend tests covering marketplace filters and private room-code omission; flat-admin designation and split validation; custom rent/electricity shares; duplicate bill prevention; meter validation; payment and authorization-protected PDF receipts; simulated disbursement; late-fee grace period and same-day idempotency; plus signup and KYC review.
+- Latest backend test run: 6 tests passed, 0 failed.
+- A production frontend build.
+- Local service checks confirming the frontend on port 1122 and API health on port 5000.
+
+These checks verify the tested flows above; they do not mean that the unfinished integrations listed in section 9 are available.
+
+
+11. SAFE DEMO WORKFLOW
+
+For a complete demonstration of the working room-approval flow:
+1. Sign in as a landlord and create a property and flat.
+2. Copy the generated room code.
+3. Create or sign in as a tenant and submit KYC.
+4. Sign in as a platform administrator and approve the KYC request.
+5. Return to the tenant account, refresh or sign in again, and submit the room code.
+6. Return to the landlord account and approve the join request.
+7. Open the flat detail, configure split rules if desired, and generate monthly rent bills. Enter a manual meter reading to create electricity bills for the same month.
+8. To demo late fees, set a due date in the past, configure the daily fee/grace period, and run the authorized manual trigger once. The daily charge is idempotent.
+9. Return to the tenant workspace and verify the bills appear. Select "Pay" on each bill and confirm the payment.
+10. Download the PDF receipt from the paid tenant bill row. Return to the landlord dashboard to see the updated paid-bill KPI; open the member card to inspect the paid ledger and download the same receipt.
+
+Do not rerun the database seed command against a database containing user-created data unless you intend to reset the demo data.

@@ -1,0 +1,284 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum KycStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum AccountType {
+  LANDLORD
+  TENANT
+  ADMIN
+}
+
+enum ListingCategory {
+  FLAT_HOUSE
+  PG_HOSTEL
+  VEHICLE
+  CAMERA_GEAR
+  TURF_SPACE
+  OTHER_ASSET
+}
+
+enum MemberRole {
+  LANDLORD
+  FLAT_ADMIN
+  TENANT
+}
+
+enum MembershipStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BillStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  OVERDUE
+}
+
+enum SplitPaymentStatus {
+  PENDING
+  PAID_LOCKED
+  OVERDUE
+}
+
+enum RoomMemberStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LedgerPaymentStatus {
+  PAID
+  PENDING
+  OVERDUE
+}
+
+enum BillType {
+  RENT
+  ELECTRICITY
+  WATER
+  MAINTENANCE
+}
+
+model User {
+  id               String              @id @default(uuid())
+  accountType      AccountType         @default(TENANT)
+  fullName         String
+  username         String              @unique
+  email            String              @unique
+  phone            String              @unique
+  passwordHash     String
+  kycDocType       String?
+  kycDocNumber     String?
+  kycDocImageUrl   String?
+  kycStatus        KycStatus           @default(UNVERIFIED)
+  reliabilityScore Int                 @default(100)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  ownedListings    Listing[]
+  memberships      Membership[]
+  splitBills       SplitBill[]
+  transactions     EscrowTransaction[]
+  roomMembers      RoomMember[]
+}
+
+model Listing {
+  id                 String              @id @default(uuid())
+  ownerId            String
+  owner              User                @relation(fields: [ownerId], references: [id])
+  title              String
+  description        String
+  totalFloors        Int?
+  category           ListingCategory
+  city               String
+  pincode            String
+  address            String
+  inviteCode         String              @unique
+  totalMonthlyRent   Decimal             @db.Decimal(10, 2)
+  securityDeposit    Decimal             @db.Decimal(10, 2)
+  electricityRate    Decimal             @default(8.00) @db.Decimal(6, 2)
+  dueDayOfMonth      Int                 @default(6)
+  dailyLateFeeAmount Decimal             @default(10.00) @db.Decimal(8, 2)
+  isPublicListed     Boolean             @default(true)
+  isSplitConfigured  Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  subRooms           SubRoom[]
+  memberships        Membership[]
+  meterReadings      DummyMeterReading[]
+  monthlyBills       MonthlyMasterBill[]
+}
+
+model SubRoom {
+  id                 String              @id @default(uuid())
+  listingId          String
+  listing            Listing             @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  roomName           String
+  capacity           Int
+  utilitySharePct    Decimal             @default(33.33) @db.Decimal(5, 2)
+  name               String              @default("")
+  roomCode           String              @unique @default("")
+  floor              String              @default("")
+  bhkSize            String              @default("")
+  dailyLateFee       Decimal             @default(0) @db.Decimal(8, 2)
+  gracePeriodDays    Int                 @default(0)
+  isPublishedToMarketplace Boolean       @default(true)
+  areaSqFt           Int?
+  furnishing         String?
+  monthlyRent        Decimal             @default(0) @db.Decimal(10, 2)
+  securityDeposit    Decimal             @default(0) @db.Decimal(10, 2)
+  meterNumber        String?
+  amenities          Json?
+  notes              String?
+  createdAt          DateTime            @default(now())
+  memberships        Membership[]
+  roomMembers        RoomMember[]
+  meterReadings      DummyMeterReading[]
+  ledgerBills        PaymentLedgerBill[]
+  ledgerTransactions EscrowTransaction[]
+}
+
+model RoomMember {
+  id              String              @id @default(uuid())
+  subRoomId       String
+  subRoom         SubRoom             @relation(fields: [subRoomId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User                @relation(fields: [userId], references: [id])
+  status          RoomMemberStatus    @default(PENDING)
+  isPermanent     Boolean             @default(false)
+  joinedAt        DateTime?
+  createdAt       DateTime            @default(now())
+  role            MemberRole          @default(TENANT)
+  rentSharePercent    Decimal?        @db.Decimal(5, 2)
+  utilitySharePercent Decimal?        @db.Decimal(5, 2)
+  ledgerBills     PaymentLedgerBill[]
+
+  @@unique([subRoomId, userId])
+}
+
+model Membership {
+  id              String           @id @default(uuid())
+  userId          String
+  user            User             @relation(fields: [userId], references: [id])
+  listingId       String
+  listing         Listing          @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  subRoomId       String?
+  subRoom         SubRoom?         @relation(fields: [subRoomId], references: [id])
+  role            MemberRole       @default(TENANT)
+  status          MembershipStatus @default(PENDING)
+  rentSharePct    Decimal          @default(0.00) @db.Decimal(5, 2)
+  utilitySharePct Decimal          @default(0.00) @db.Decimal(5, 2)
+  joinedAt        DateTime         @default(now())
+
+  @@unique([userId, listingId])
+}
+
+model DummyMeterReading {
+  id              String   @id @default(uuid())
+  listingId       String
+  listing         Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  subRoomId       String?
+  subRoom         SubRoom? @relation(fields: [subRoomId], references: [id], onDelete: Cascade)
+  previousReading Decimal  @db.Decimal(10, 2)
+  currentReading  Decimal  @db.Decimal(10, 2)
+  unitsConsumed   Decimal  @db.Decimal(10, 2)
+  ratePerUnit     Decimal  @db.Decimal(6, 2)
+  calculatedCost  Decimal  @db.Decimal(10, 2)
+  billingMonth    String
+  sourceType      String   @default("DUMMY_SEED")
+  recordedAt      DateTime @default(now())
+}
+
+model MonthlyMasterBill {
+  id                  String              @id @default(uuid())
+  listingId           String
+  listing             Listing             @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  billingMonth        String
+  fixedRentAmount     Decimal             @db.Decimal(10, 2)
+  electricityUnits    Decimal             @db.Decimal(10, 2)
+  electricityAmount   Decimal             @db.Decimal(10, 2)
+  expectedTotalAmount Decimal             @db.Decimal(10, 2)
+  escrowCollected     Decimal             @default(0.00) @db.Decimal(10, 2)
+  dueDate             DateTime
+  status              BillStatus          @default(UNPAID)
+  disbursedToLandlord Boolean             @default(false)
+  disbursedAt         DateTime?
+  createdAt           DateTime            @default(now())
+  splitBills          SplitBill[]
+  escrowTransactions  EscrowTransaction[]
+
+  @@unique([listingId, billingMonth])
+}
+
+model SplitBill {
+  id                 String             @id @default(uuid())
+  masterBillId       String
+  masterBill         MonthlyMasterBill  @relation(fields: [masterBillId], references: [id], onDelete: Cascade)
+  tenantId           String
+  tenant             User               @relation(fields: [tenantId], references: [id])
+  rentShareAmount    Decimal            @db.Decimal(10, 2)
+  utilityShareAmount Decimal            @db.Decimal(10, 2)
+  lateFeeAccrued     Decimal            @default(0.00) @db.Decimal(8, 2)
+  totalPayable       Decimal            @db.Decimal(10, 2)
+  status             SplitPaymentStatus @default(PENDING)
+  paidAt             DateTime?
+  paymentRef         String?
+  lastLateFeeAppliedAt DateTime?
+
+  @@unique([masterBillId, tenantId])
+}
+
+model EscrowTransaction {
+  id           String             @id @default(uuid())
+  masterBillId String?
+  masterBill   MonthlyMasterBill? @relation(fields: [masterBillId], references: [id])
+  userId       String?
+  user         User?              @relation(fields: [userId], references: [id])
+  type         String
+  amount       Decimal            @db.Decimal(10, 2)
+  referenceId  String
+  createdAt    DateTime           @default(now())
+  subRoomId    String?
+  subRoom      SubRoom?           @relation(fields: [subRoomId], references: [id])
+  memberId     String?
+  ledgerBillId String?
+  ledgerBill   PaymentLedgerBill? @relation(fields: [ledgerBillId], references: [id], onDelete: SetNull)
+}
+
+model PaymentLedgerBill {
+  id                 String              @id @default(uuid())
+  subRoomId          String
+  subRoom            SubRoom             @relation(fields: [subRoomId], references: [id], onDelete: Cascade)
+  memberId           String
+  member             RoomMember          @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  status             LedgerPaymentStatus @default(PENDING)
+  amount             Decimal             @db.Decimal(10, 2)
+  baseAmount         Decimal             @default(0) @db.Decimal(10, 2)
+  lateFeeAccrued     Decimal             @default(0) @db.Decimal(10, 2)
+  totalAmount        Decimal             @default(0) @db.Decimal(10, 2)
+  billType           BillType
+  billingMonth       String
+  dueDate            DateTime            @default(now())
+  lastLateFeeAppliedAt DateTime?
+  paidAt             DateTime?
+  receiptRef         String?
+  createdAt          DateTime            @default(now())
+  escrowTransactions EscrowTransaction[]
+
+  @@unique([subRoomId, memberId, billType, billingMonth])
+  @@index([status, dueDate])
+}

@@ -1,0 +1,274 @@
+import { useEffect, useState } from "react";
+import { ArrowLeft, Building2, Copy, Plus, Users, Wallet } from "lucide-react";
+import { api, downloadFile } from "../api";
+import CreateRoomModal from "../components/CreateRoomModal";
+import FlatBillingModal from "../components/FlatBillingModal";
+import FlatSplitEditor from "../components/FlatSplitEditor";
+
+export default function LandlordDashboard() {
+  const [summary, setSummary] = useState(null);
+  const [properties, setProperties] = useState([]);
+  const [selectedProperty, setSelectedProperty] = useState(null);
+  const [selectedFlat, setSelectedFlat] = useState(null);
+  const [flatDetails, setFlatDetails] = useState(null);
+  const [ledgerMember, setLedgerMember] = useState(null);
+  const [ledger, setLedger] = useState(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [flatToEdit, setFlatToEdit] = useState(null);
+  const [splitEditorOpen, setSplitEditorOpen] = useState(false);
+  const [billingModal, setBillingModal] = useState(null);
+  const [billingMessage, setBillingMessage] = useState("");
+  const [error, setError] = useState("");
+
+  async function load() {
+    try {
+      const [summaryResponse, roomsResponse] = await Promise.all([
+        api("/landlord/dashboard-summary"),
+        api("/landlord/rooms")
+      ]);
+      setSummary(summaryResponse);
+      setProperties(roomsResponse.properties);
+      if (selectedProperty) {
+        setSelectedProperty(roomsResponse.properties.find((property) => property.id === selectedProperty.id) || null);
+      }
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  useEffect(() => { load(); }, []);
+
+  async function openFlat(flat) {
+    setSelectedFlat(flat);
+    setBillingMessage("");
+    try {
+      setFlatDetails(await api(`/landlord/flats/${flat.id}/members`));
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  async function decide(membershipId, action) {
+    try {
+      await api(`/landlord/memberships/${membershipId}/decision`, {
+        method: "PATCH",
+        body: JSON.stringify({ action })
+      });
+      await openFlat(selectedFlat);
+      await load();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  async function openLedger(member) {
+    setLedgerMember(member);
+    try {
+      setLedger(await api(`/landlord/flats/${selectedFlat.id}/members/${member.userId}/bills`));
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  async function changeMemberRole(member) {
+    const role = member.role === "FLAT_ADMIN" ? "TENANT" : "FLAT_ADMIN";
+    try {
+      await api(`/landlord/flats/${selectedFlat.id}/members/${member.id}/role`, {
+        method: "PATCH",
+        body: JSON.stringify({ role })
+      });
+      await openFlat(selectedFlat);
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  async function downloadReceipt(bill) {
+    try {
+      await downloadFile(`/bills/${bill.id}/receipt.pdf`, `Rentify-Receipt-${bill.receiptRef}.pdf`);
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  function openCreateRoom() {
+    setFlatToEdit(null);
+    setModalOpen(true);
+  }
+
+  function copyCode(code) {
+    navigator.clipboard?.writeText(code);
+  }
+
+  async function refreshAfterBilling(result) {
+    setBillingModal(null);
+    setBillingMessage(result.message);
+    await Promise.all([load(), selectedFlat ? openFlat(selectedFlat) : Promise.resolve()]);
+  }
+
+  return (
+    <main className="dashboard hierarchy-dashboard">
+      <div className="dashboard-heading">
+        <div><span className="eyebrow">Landlord portal</span><h1>Property overview</h1></div>
+        <button className="primary-button" type="button" onClick={openCreateRoom}><Plus size={18} /> Create Room / Flat</button>
+      </div>
+      {error && <div className="alert">{error}</div>}
+      {billingMessage && <div className="success">{billingMessage}</div>}
+
+      <div className="metric-grid hierarchy-stats">
+        <article><Building2 /><span>Total Rooms Created</span><strong>{summary?.totalRoomsCreated || 0}</strong></article>
+        <article><Users /><span>Total Members</span><strong>{summary?.totalConfirmedMembers || 0}</strong></article>
+        <article><Wallet /><span>Bills Already Paid</span><strong>{summary?.totalPaidBills.count || 0} · ₹{(summary?.totalPaidBills.amount || 0).toLocaleString("en-IN")}</strong></article>
+        <article><Wallet /><span>Bills Pending</span><strong>{summary?.totalPendingBills.count || 0} · ₹{(summary?.totalPendingBills.amount || 0).toLocaleString("en-IN")}</strong></article>
+      </div>
+
+      {flatDetails ? (
+        <section className="drill-panel">
+          <button className="back-button" type="button" onClick={() => { setFlatDetails(null); setSelectedFlat(null); }}><ArrowLeft size={16} /> Back to flats</button>
+          <div className="flat-summary">
+            <div className="flat-summary-heading">
+              <div><span className="eyebrow">Flat details</span><h2>{flatDetails.flat.name}</h2></div>
+              <div className="flat-billing-actions">
+              <button className="secondary-button" type="button" onClick={() => { setFlatToEdit(flatDetails.flat); setModalOpen(true); }}>Edit Flat</button>
+              <button className="secondary-button" type="button" onClick={() => setSplitEditorOpen(true)}>Configure Split Rules</button>
+                <button className="secondary-button" type="button" onClick={() => setBillingModal("meter")}>Enter Meter Reading</button>
+                <button className="primary-button" type="button" onClick={() => setBillingModal("bills")}>Generate Monthly Bills</button>
+              </div>
+            </div>
+            <div className="flat-facts">
+              <span><small>Floor</small><b>{flatDetails.flat.floor || "Not set"}</b></span>
+              <span><small>Configuration</small><b>{flatDetails.flat.bhkSize || "Not set"}</b></span>
+              <span><small>Monthly Rent</small><b>₹{flatDetails.flat.monthlyRent.toLocaleString("en-IN")}</b></span>
+              <span><small>Late Fee Policy</small><b>₹{flatDetails.flat.dailyLateFee}/day after {flatDetails.flat.gracePeriodDays} grace days</b></span>
+              <span><small>Latest Meter (kWh)</small><b>{flatDetails.flat.latestMeterReading?.currentReading ?? "No reading"}</b></span>
+              <span><small>Room Code</small><button type="button" onClick={() => copyCode(flatDetails.flat.roomCode)}><b>{flatDetails.flat.roomCode}</b><Copy size={14} /></button></span>
+            </div>
+          </div>
+
+          <section className="member-section">
+            <div className="section-heading"><h2>Pending Join Requests</h2><span className="count-pill">{flatDetails.pendingRequests.length}</span></div>
+            <div className="member-grid">
+              {flatDetails.pendingRequests.map((member) => (
+                <article className="member-card" key={member.id}>
+                  <h3>{member.fullName}</h3><p>{member.email}</p><p>{member.phone}</p>
+                  <small>Requested {new Date(member.requestedAt).toLocaleString("en-IN")}</small>
+                  <div className="member-actions">
+                    <button type="button" className="approve-button" onClick={() => decide(member.id, "APPROVE")}>Approve — Make Permanent</button>
+                    <button type="button" className="reject-button" onClick={() => decide(member.id, "REJECT")}>Reject</button>
+                  </div>
+                </article>
+              ))}
+              {!flatDetails.pendingRequests.length && <p className="empty-state">No pending join requests.</p>}
+            </div>
+          </section>
+
+          <section className="member-section">
+            <div className="section-heading"><h2>Confirmed Permanent Members</h2><span className="count-pill">{flatDetails.confirmedMembers.length}</span></div>
+            <div className="member-grid">
+              {flatDetails.confirmedMembers.map((member) => (
+                <article className="member-card" key={member.id}>
+                  <span className="status-pill paid">Permanent Member</span>
+                  {member.role === "FLAT_ADMIN" && <span className="status-pill admin-role">Flat Admin</span>}
+                  <h3>{member.fullName}</h3><p>{member.email}</p>
+                  <div className="member-summary"><span><small>Total paid</small><b>₹{member.totalPaid.toLocaleString("en-IN")}</b></span><span><small>Pending bills</small><b>{member.pendingBillCount}</b></span></div>
+                  {member.joinedAt && <small>Joined {new Date(member.joinedAt).toLocaleDateString("en-IN")}</small>}
+                  <div className="member-actions">
+                    <button className="approve-button" type="button" onClick={() => openLedger(member)}>View payment ledger</button>
+                    <button className="secondary-button" type="button" onClick={() => changeMemberRole(member)}>{member.role === "FLAT_ADMIN" ? "Remove Flat Admin" : "Make Flat Admin"}</button>
+                  </div>
+                </article>
+              ))}
+              {!flatDetails.confirmedMembers.length && <p className="empty-state">No confirmed members yet.</p>}
+            </div>
+          </section>
+        </section>
+      ) : selectedProperty ? (
+        <section className="drill-panel">
+          <button className="back-button" type="button" onClick={() => setSelectedProperty(null)}><ArrowLeft size={16} /> Back to properties</button>
+          <div className="section-heading"><div><span className="eyebrow">Inside property</span><h2>{selectedProperty.title}</h2></div><button className="primary-button" type="button" onClick={openCreateRoom}><Plus size={16} /> Add Flat</button></div>
+          <div className="flat-grid">
+            {selectedProperty.flats.map((flat) => (
+              <button className="flat-card" type="button" key={flat.id} onClick={() => openFlat(flat)}>
+                <div className="flat-card-heading"><h3>{flat.name}</h3><span className="bhk-pill">{flat.bhkSize}</span></div>
+                <p>{flat.floor} · {flat.furnishing || "Furnishing not set"}</p>
+                <div className="flat-card-money"><span>Monthly Rent</span><strong>₹{flat.monthlyRent.toLocaleString("en-IN")}</strong></div>
+                <span className="late-fee-badge">Late Fee: ₹{flat.dailyLateFee}/day after {flat.gracePeriodDays} days</span>
+                <div className="room-code-row"><span>{flat.roomCode}</span><button type="button" onClick={(event) => { event.stopPropagation(); copyCode(flat.roomCode); }}><Copy size={14} /> Copy</button></div>
+                <div className="flat-badges"><span>{flat.pendingRequests} Pending</span><span>{flat.confirmedMembers} Confirmed</span><span>Unlimited capacity</span></div>
+              </button>
+            ))}
+            {!selectedProperty.flats.length && <p className="empty-state">No flats in this property yet.</p>}
+          </div>
+        </section>
+      ) : (
+        <section className="drill-panel">
+          <div className="section-heading"><h2>Properties / Room Groups</h2><span>{properties.length} properties</span></div>
+          <div className="property-grid">
+            {properties.map((property) => (
+              <button className="property-card" type="button" key={property.id} onClick={() => setSelectedProperty(property)}>
+                <Building2 size={28} /><h3>{property.title}</h3><p>{property.address}</p>
+                <div className="property-meta"><span><b>{property.totalFlats}</b><small>Flats</small></span><span><b>{property.totalMembers}</b><small>Members</small></span></div>
+              </button>
+            ))}
+            {!properties.length && <p className="empty-state">Create a room or flat to start a property group.</p>}
+          </div>
+        </section>
+      )}
+
+      <CreateRoomModal
+        open={modalOpen}
+        onClose={() => { setModalOpen(false); setFlatToEdit(null); }}
+        properties={properties}
+        flatToEdit={flatToEdit}
+        onCreated={async () => { await load(); if (selectedFlat) await openFlat(selectedFlat); }}
+      />
+
+      {ledgerMember && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-panel ledger-modal">
+            <div className="modal-header"><div><span className="eyebrow">Member payment ledger</span><h2>{ledgerMember.fullName}</h2></div><button className="icon-close" type="button" onClick={() => { setLedgerMember(null); setLedger(null); }}>×</button></div>
+            {ledger && (
+              <>
+                <h3>Already Paid Bills</h3>
+                <div className="ledger-table">
+                  {ledger.paidBills.map((bill) => (
+                    <div className="ledger-row" key={bill.id}><span>{bill.date ? new Date(bill.date).toLocaleDateString("en-IN") : "—"}<small>{bill.month}</small></span><b>{bill.billType}</b><span><strong>₹{bill.amount.toLocaleString("en-IN")}</strong>{bill.lateFeeAccrued > 0 && <small>₹{bill.baseAmount} + ₹{bill.lateFeeAccrued} late fee</small>}</span><span><small>{bill.receiptRef}</small><em>PAID</em><button className="receipt-button" type="button" onClick={() => downloadReceipt(bill)}>Download Receipt (PDF)</button></span></div>
+                  ))}
+                  {!ledger.paidBills.length && <p className="empty-state">No paid bills.</p>}
+                </div>
+                <h3>Pending Bills</h3>
+                <div className="ledger-table">
+                  {ledger.pendingBills.map((bill) => (
+                    <div className="ledger-row" key={bill.id}><span>{bill.month}</span><b>{bill.billType}</b><span><strong>₹{bill.amount.toLocaleString("en-IN")}</strong>{bill.lateFeeAccrued > 0 && <small>₹{bill.baseAmount} + ₹{bill.lateFeeAccrued} late fee</small>}</span><em className="pending-em">{bill.status}</em></div>
+                  ))}
+                  {!ledger.pendingBills.length && <p className="empty-state">No pending bills.</p>}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {flatDetails && (
+        <FlatBillingModal
+          open={Boolean(billingModal)}
+          type={billingModal}
+          flat={flatDetails.flat}
+          members={flatDetails.confirmedMembers}
+          onClose={() => setBillingModal(null)}
+          onCreated={refreshAfterBilling}
+        />
+      )}
+      {splitEditorOpen && flatDetails && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-panel split-modal">
+            <button className="icon-close split-close" type="button" onClick={() => setSplitEditorOpen(false)} aria-label="Close split rules">×</button>
+            <FlatSplitEditor
+              flat={{ ...flatDetails.flat, propertyTitle: selectedProperty?.title, confirmedMembers: flatDetails.confirmedMembers }}
+              onSaved={() => openFlat(selectedFlat)}
+            />
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

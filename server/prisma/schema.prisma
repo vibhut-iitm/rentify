@@ -65,6 +65,7 @@ enum LedgerPaymentStatus {
   PAID
   PENDING
   OVERDUE
+  AWAITING_VERIFICATION
 }
 
 enum BillType {
@@ -72,6 +73,19 @@ enum BillType {
   ELECTRICITY
   WATER
   MAINTENANCE
+}
+
+enum RentalBillingUnit {
+  DAY
+  WEEK
+  MONTH
+}
+
+enum RentalRequestStatus {
+  PENDING_OWNER_APPROVAL
+  APPROVED
+  REJECTED
+  COMPLETED
 }
 
 model User {
@@ -94,6 +108,8 @@ model User {
   splitBills       SplitBill[]
   transactions     EscrowTransaction[]
   roomMembers      RoomMember[]
+  rentalItems      RentalItem[]
+  rentalRequests   RentalRequest[]
 }
 
 model Listing {
@@ -274,6 +290,8 @@ model PaymentLedgerBill {
   billingMonth       String
   dueDate            DateTime            @default(now())
   lastLateFeeAppliedAt DateTime?
+  paymentSubmittedAt DateTime?
+  paymentVerifiedAt DateTime?
   paidAt             DateTime?
   receiptRef         String?
   createdAt          DateTime            @default(now())
@@ -281,4 +299,58 @@ model PaymentLedgerBill {
 
   @@unique([subRoomId, memberId, billType, billingMonth])
   @@index([status, dueDate])
+}
+
+model RentalItem {
+  id          String             @id @default(uuid())
+  ownerId     String
+  owner       User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  category    String
+  city        String
+  address     String
+  price       Decimal            @db.Decimal(10, 2)
+  billingUnit RentalBillingUnit
+  terms       String
+  isActive    Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  photos      RentalItemPhoto[]
+  requests    RentalRequest[]
+
+  @@index([city, isActive, createdAt])
+  @@index([ownerId, createdAt])
+}
+
+model RentalItemPhoto {
+  id          String     @id @default(uuid())
+  itemId      String
+  item        RentalItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  contentType String
+  data        Bytes      @db.ByteA
+  createdAt   DateTime   @default(now())
+
+  @@index([itemId])
+}
+
+model RentalRequest {
+  id               String              @id @default(uuid())
+  itemId           String
+  item             RentalItem          @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  renterId         String
+  renter           User                @relation(fields: [renterId], references: [id], onDelete: Cascade)
+  startDate        DateTime
+  endDate          DateTime
+  billingUnits     Int
+  totalAmount      Decimal             @db.Decimal(10, 2)
+  status           RentalRequestStatus @default(PENDING_OWNER_APPROVAL)
+  paymentReference String              @unique
+  paymentSubmittedAt DateTime          @default(now())
+  ownerDecisionAt  DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([itemId, status, startDate, endDate])
+  @@index([renterId, createdAt])
 }

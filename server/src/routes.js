@@ -48,12 +48,39 @@ const kycUpload = multer({
     callback(null, true);
   }
 });
+const rentalItemUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { files: 5, fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, callback) => {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)) {
+      const error = new Error("Rental photos must be JPG, PNG, or WebP images");
+      error.status = 400;
+      return callback(error);
+    }
+    callback(null, true);
+  }
+});
+const rentalItemPhotosMiddleware = (req, res, next) => {
+  rentalItemUpload.array("photos", 5)(req, res, (error) => {
+    if (!error) return next();
+    const status = error.code === "LIMIT_FILE_SIZE" ? 413 : error.status || 400;
+    return res.status(status).json({
+      error: error.code === "LIMIT_FILE_SIZE"
+        ? "Each rental photo must be no larger than 2 MB"
+        : error.code === "LIMIT_FILE_COUNT"
+          ? "Upload no more than 5 rental photos"
+          : error.message
+    });
+  });
+};
 
 const decimal = (value) => Number(value ?? 0);
 
 function httpError(message, status) {
   return Object.assign(new Error(message), { status });
 }
+
+const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 
 function parseDueDate(value) {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -92,6 +119,28 @@ function splitAmount(amount, members, shareField) {
 
 function validBillingMonth(value) {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
+function rentalItemJson(item) {
+  return {
+    id: item.id,
+    ownerId: item.ownerId,
+    ownerName: item.owner?.fullName || null,
+    title: item.title,
+    description: item.description,
+    category: item.category,
+    city: item.city,
+    address: item.address,
+    price: decimal(item.price),
+    billingUnit: item.billingUnit,
+    terms: item.terms,
+    isActive: item.isActive,
+    createdAt: item.createdAt,
+    photos: (item.photos || []).map((photo) => ({
+      id: photo.id,
+      url: `/api/rental-items/${item.id}/photos/${photo.id}`
+    }))
+  };
 }
 
 function listingJson(listing) {
@@ -260,7 +309,7 @@ router.get("/admin/kyc-requests", requireAuth, requireRole("ADMIN"), async (_req
 });
 
 router.get("/admin/dashboard-summary", requireAuth, requireRole("ADMIN"), async (_req, res) => {
-  const [totalRoomsCreated, confirmedMemberUsers, totalTenantAccounts, totalLandlordAccounts, totalListings, paidBills, pendingBills] = await Promise.all([
+  const [totalRoomsCreated, confirmedMemberUsers, totalTenantAccounts, totalLandlordAccounts, totalListings, totalRentalItems, totalRentalRequests, paidBills, pendingBills] = await Promise.all([
     prisma.subRoom.count(),
     prisma.roomMember.groupBy({
       by: ["userId"],
@@ -269,13 +318,15 @@ router.get("/admin/dashboard-summary", requireAuth, requireRole("ADMIN"), async 
     prisma.user.count({ where: { accountType: "TENANT" } }),
     prisma.user.count({ where: { accountType: "LANDLORD" } }),
     prisma.listing.count(),
+    prisma.rentalItem.count(),
+    prisma.rentalRequest.count(),
     prisma.paymentLedgerBill.aggregate({
       where: { status: "PAID" },
       _count: { _all: true },
       _sum: { totalAmount: true }
     }),
     prisma.paymentLedgerBill.aggregate({
-      where: { status: { in: ["PENDING", "OVERDUE"] } },
+      where: { status: { in: ["PENDING", "OVERDUE", "AWAITING_VERIFICATION"] } },
       _count: { _all: true },
       _sum: { totalAmount: true }
     })
@@ -286,6 +337,8 @@ router.get("/admin/dashboard-summary", requireAuth, requireRole("ADMIN"), async 
     totalTenantAccounts,
     totalLandlordAccounts,
     totalListings,
+    totalRentalItems,
+    totalRentalRequests,
     totalPaidBills: {
       count: paidBills._count._all,
       amount: decimal(paidBills._sum.totalAmount)
@@ -472,13 +525,13 @@ router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async 
           totalPaid: roomMember.ledgerBills
             .filter((bill) => bill.status === "PAID")
             .reduce((sum, bill) => sum + decimal(bill.totalAmount), 0),
-          pendingBillCount: roomMember.ledgerBills.filter((bill) => bill.status === "PENDING" || bill.status === "OVERDUE").length
+          pendingBillCount: roomMember.ledgerBills.filter((bill) => bill.status !== "PAID").length
         })),
         totalPaid: member.roomMembers.flatMap((roomMember) => roomMember.ledgerBills)
           .filter((bill) => bill.status === "PAID")
           .reduce((sum, bill) => sum + decimal(bill.totalAmount), 0),
         pendingBillCount: member.roomMembers.flatMap((roomMember) => roomMember.ledgerBills)
-          .filter((bill) => bill.status === "PENDING" || bill.status === "OVERDUE").length
+          .filter((bill) => bill.status !== "PAID").length
       }))
     });
   }
@@ -564,7 +617,7 @@ router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async 
   }
 
   const bills = await prisma.paymentLedgerBill.findMany({
-    where: section === "paid" ? { status: "PAID" } : { status: { in: ["PENDING", "OVERDUE"] } },
+    where: section === "paid" ? { status: "PAID" } : { status: { in: ["PENDING", "OVERDUE", "AWAITING_VERIFICATION"] } },
     include: {
       member: { include: { user: { select: { fullName: true, email: true } } } },
       subRoom: { include: { listing: { include: { owner: { select: { fullName: true } } } } } }
@@ -582,6 +635,8 @@ router.get("/admin/dashboard-details", requireAuth, requireRole("ADMIN"), async 
       totalAmount: decimal(bill.totalAmount),
       dueDate: bill.dueDate,
       paidAt: bill.paidAt,
+      paymentSubmittedAt: bill.paymentSubmittedAt,
+      paymentVerifiedAt: bill.paymentVerifiedAt,
       receiptRef: bill.receiptRef,
       memberName: bill.member.user.fullName,
       memberEmail: bill.member.user.email,
@@ -701,6 +756,354 @@ router.get("/marketplace/listings", async (req, res) => {
     orderBy: { createdAt: "desc" }
   });
   res.json({ listings: listings.map(publicFlatCard) });
+});
+
+router.get("/marketplace/rental-items", asyncRoute(async (req, res) => {
+  const search = String(req.query.search || "").trim();
+  const city = String(req.query.city || req.query.location || "").trim();
+  const category = String(req.query.category || "").trim();
+  const items = await prisma.rentalItem.findMany({
+    where: {
+      isActive: true,
+      ...(city ? { city: { contains: city, mode: "insensitive" } } : {}),
+      ...(category ? { category: { equals: category, mode: "insensitive" } } : {}),
+      ...(search ? {
+        OR: [
+          { title: { contains: search, mode: "insensitive" } },
+          { description: { contains: search, mode: "insensitive" } },
+          { category: { contains: search, mode: "insensitive" } },
+          { city: { contains: search, mode: "insensitive" } },
+          { address: { contains: search, mode: "insensitive" } }
+        ]
+      } : {})
+    },
+    select: {
+      id: true, ownerId: true, title: true, description: true, category: true, city: true,
+      address: true, price: true, billingUnit: true, terms: true, isActive: true, createdAt: true,
+      owner: { select: { fullName: true } },
+      photos: { select: { id: true }, orderBy: { createdAt: "asc" } }
+    },
+    orderBy: { createdAt: "desc" },
+    take: 50
+  });
+  res.json({ items: items.map(rentalItemJson) });
+}));
+
+router.get("/rental-items/mine", requireAuth, asyncRoute(async (req, res) => {
+  const [items, requests] = await Promise.all([
+    prisma.rentalItem.findMany({
+      where: { ownerId: req.user.id },
+      include: {
+        owner: { select: { fullName: true } },
+        photos: { select: { id: true }, orderBy: { createdAt: "asc" } },
+        requests: {
+          include: { renter: { select: { id: true, fullName: true, email: true, phone: true } } },
+          orderBy: { createdAt: "desc" }
+        }
+      },
+      orderBy: { createdAt: "desc" }
+    }),
+    prisma.rentalRequest.findMany({
+      where: { renterId: req.user.id },
+      include: {
+        renter: { select: { fullName: true } },
+        item: {
+          include: {
+            owner: { select: { id: true, fullName: true } },
+            photos: { select: { id: true }, orderBy: { createdAt: "asc" } }
+          }
+        }
+      },
+      orderBy: { createdAt: "desc" }
+    })
+  ]);
+  res.json({
+    items: items.map((item) => ({
+      ...rentalItemJson(item),
+      requests: item.requests.map((booking) => ({
+        id: booking.id,
+        renterId: booking.renterId,
+        renter: booking.renter,
+        startDate: booking.startDate,
+        endDate: booking.endDate,
+        billingUnits: booking.billingUnits,
+        totalAmount: decimal(booking.totalAmount),
+        status: booking.status,
+        paymentReference: booking.paymentReference,
+        paymentSubmittedAt: booking.paymentSubmittedAt,
+        ownerDecisionAt: booking.ownerDecisionAt,
+        createdAt: booking.createdAt
+      }))
+    })),
+    rentals: requests.map((booking) => ({
+      id: booking.id,
+      startDate: booking.startDate,
+      endDate: booking.endDate,
+      billingUnits: booking.billingUnits,
+      totalAmount: decimal(booking.totalAmount),
+      status: booking.status,
+      paymentReference: booking.paymentReference,
+      paymentSubmittedAt: booking.paymentSubmittedAt,
+      ownerDecisionAt: booking.ownerDecisionAt,
+      createdAt: booking.createdAt,
+      item: rentalItemJson(booking.item),
+      owner: booking.item.owner
+    }))
+  });
+}));
+
+router.get("/admin/rental-items", requireAuth, requireRole("ADMIN"), asyncRoute(async (_req, res) => {
+  const items = await prisma.rentalItem.findMany({
+    include: {
+      owner: { select: { id: true, fullName: true, email: true, phone: true } },
+      photos: { select: { id: true }, orderBy: { createdAt: "asc" } },
+      requests: {
+        include: { renter: { select: { id: true, fullName: true, email: true, phone: true } } },
+        orderBy: { createdAt: "desc" }
+      }
+    },
+    orderBy: { createdAt: "desc" }
+  });
+  res.json({
+    items: items.map((item) => ({
+      ...rentalItemJson(item),
+      owner: item.owner,
+      requests: item.requests.map((booking) => ({
+        id: booking.id,
+        renter: booking.renter,
+        startDate: booking.startDate,
+        endDate: booking.endDate,
+        billingUnits: booking.billingUnits,
+        totalAmount: decimal(booking.totalAmount),
+        status: booking.status,
+        paymentReference: booking.paymentReference,
+        paymentSubmittedAt: booking.paymentSubmittedAt,
+        ownerDecisionAt: booking.ownerDecisionAt,
+        createdAt: booking.createdAt
+      }))
+    }))
+  });
+}));
+
+router.get("/rental-items/:itemId/photos/:photoId", asyncRoute(async (req, res) => {
+  const photo = await prisma.rentalItemPhoto.findFirst({
+    where: { id: req.params.photoId, itemId: req.params.itemId },
+    select: { data: true, contentType: true }
+  });
+  if (!photo) return res.status(404).json({ error: "Rental photo not found" });
+  res.setHeader("Content-Type", photo.contentType);
+  res.setHeader("Cache-Control", "public, max-age=86400, immutable");
+  res.send(Buffer.from(photo.data));
+}));
+
+router.post("/rental-items", requireAuth, rentalItemPhotosMiddleware, async (req, res, next) => {
+  try {
+    if (req.user.accountType === "ADMIN") return res.status(403).json({ error: "Only landlords and members can list rental items" });
+    const schema = z.object({
+      title: z.string().trim().min(3).max(120),
+      description: z.string().trim().min(10).max(10000),
+      category: z.string().trim().min(2).max(80),
+      city: z.string().trim().min(2).max(80),
+      address: z.string().trim().min(3).max(250),
+      price: z.coerce.number().positive().max(10000000),
+      billingUnit: z.enum(["DAY", "WEEK", "MONTH"]),
+      terms: z.string().trim().min(3).max(5000)
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.errors[0].message });
+    if (!req.files?.length || req.files.length > 5) {
+      return res.status(400).json({ error: "Upload between 1 and 5 item photos" });
+    }
+
+    const invalidPhoto = req.files.find((file) => {
+      const bytes = file.buffer;
+      if (file.mimetype === "image/jpeg") return bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff;
+      if (file.mimetype === "image/png") return bytes.length < 8 || !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+      return bytes.length < 12 || bytes.toString("ascii", 0, 4) !== "RIFF" || bytes.toString("ascii", 8, 12) !== "WEBP";
+    });
+    if (invalidPhoto) return res.status(400).json({ error: "One or more uploaded files are not valid images" });
+
+    const item = await prisma.rentalItem.create({
+      data: {
+        ...parsed.data,
+        ownerId: req.user.id,
+        photos: { create: req.files.map((file) => ({ contentType: file.mimetype, data: file.buffer })) }
+      },
+      include: {
+        owner: { select: { fullName: true } },
+        photos: { select: { id: true }, orderBy: { createdAt: "asc" } }
+      }
+    });
+    res.status(201).json({ item: rentalItemJson(item) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch("/rental-items/:itemId", requireAuth, asyncRoute(async (req, res) => {
+  const parsed = z.object({ isActive: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Provide an active or inactive listing state" });
+  const item = await prisma.rentalItem.findFirst({
+    where: { id: req.params.itemId, ownerId: req.user.id },
+    select: { id: true }
+  });
+  if (!item) return res.status(404).json({ error: "Rental item not found" });
+  const updated = await prisma.rentalItem.update({
+    where: { id: item.id },
+    data: { isActive: parsed.data.isActive },
+    select: { id: true, isActive: true }
+  });
+  res.json({ item: updated });
+}));
+
+router.get("/rental-items/:itemId", asyncRoute(async (req, res) => {
+  const item = await prisma.rentalItem.findFirst({
+    where: { id: req.params.itemId, isActive: true },
+    include: {
+      owner: { select: { id: true, fullName: true } },
+      photos: { select: { id: true }, orderBy: { createdAt: "asc" } }
+    }
+  });
+  if (!item) return res.status(404).json({ error: "Rental item not found" });
+  res.json({ item: { ...rentalItemJson(item), owner: item.owner } });
+}));
+
+router.post("/rental-items/:itemId/requests", requireAuth, requireVerified, async (req, res, next) => {
+  const schema = z.object({
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Enter a valid rental start and end date" });
+  let startDate;
+  let endDate;
+  try {
+    startDate = parseDueDate(parsed.data.startDate);
+    endDate = parseDueDate(parsed.data.endDate);
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  if (startDate < today || endDate <= startDate) {
+    return res.status(400).json({ error: "Choose a future start date and an end date after it" });
+  }
+  const days = Math.ceil((endDate.getTime() - startDate.getTime()) / 86400000);
+  if (days > 365) return res.status(400).json({ error: "A rental request cannot exceed 365 days" });
+
+  try {
+    const booking = await prisma.$transaction(async (tx) => {
+      const item = await tx.rentalItem.findFirst({ where: { id: req.params.itemId, isActive: true } });
+      if (!item) throw httpError("Rental item not found", 404);
+      if (item.ownerId === req.user.id) throw httpError("You cannot rent your own item", 400);
+
+      const conflictingRequest = await tx.rentalRequest.findFirst({
+        where: {
+          itemId: item.id,
+          status: { in: ["PENDING_OWNER_APPROVAL", "APPROVED"] },
+          startDate: { lt: endDate },
+          endDate: { gt: startDate }
+        },
+        select: { id: true }
+      });
+      if (conflictingRequest) throw httpError("Those dates are already reserved or awaiting owner approval", 409);
+
+      const unitSize = item.billingUnit === "WEEK" ? 7 : item.billingUnit === "MONTH" ? 30 : 1;
+      const billingUnits = Math.ceil(days / unitSize);
+      const totalAmount = Math.round((decimal(item.price) * billingUnits + Number.EPSILON) * 100) / 100;
+      return tx.rentalRequest.create({
+        data: {
+          itemId: item.id,
+          renterId: req.user.id,
+          startDate,
+          endDate,
+          billingUnits,
+          totalAmount,
+          paymentReference: `ITEM-${randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`
+        },
+        include: { item: { select: { title: true, billingUnit: true } } }
+      });
+    }, { isolationLevel: "Serializable" });
+    res.status(201).json({
+      request: {
+        id: booking.id,
+        status: booking.status,
+        startDate: booking.startDate,
+        endDate: booking.endDate,
+        billingUnits: booking.billingUnits,
+        totalAmount: decimal(booking.totalAmount),
+        paymentReference: booking.paymentReference,
+        paymentSubmittedAt: booking.paymentSubmittedAt
+      },
+      simulatedPayment: true,
+      message: "Simulated payment submitted; the owner must approve before the rental is confirmed. No real money was charged."
+    });
+  } catch (error) {
+    if (error.code === "P2034") return res.status(409).json({ error: "The item dates were just reserved; refresh and choose different dates" });
+    next(error);
+  }
+});
+
+router.patch("/rental-requests/:requestId/decision", requireAuth, async (req, res, next) => {
+  const action = String(req.body.action || "").toUpperCase();
+  if (!["APPROVE", "REJECT"].includes(action)) return res.status(400).json({ error: "Use APPROVE or REJECT" });
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const booking = await tx.rentalRequest.findUnique({
+        where: { id: req.params.requestId },
+        include: { item: { select: { ownerId: true } } }
+      });
+      if (!booking || booking.item.ownerId !== req.user.id) throw httpError("Rental request not found", 404);
+      if (booking.status !== "PENDING_OWNER_APPROVAL") throw httpError("This rental request has already been decided", 409);
+      if (action === "APPROVE") {
+        const conflict = await tx.rentalRequest.findFirst({
+          where: {
+            itemId: booking.itemId,
+            id: { not: booking.id },
+            status: "APPROVED",
+            startDate: { lt: booking.endDate },
+            endDate: { gt: booking.startDate }
+          },
+          select: { id: true }
+        });
+        if (conflict) throw httpError("Another rental is already approved for these dates", 409);
+      }
+      return tx.rentalRequest.update({
+        where: { id: booking.id },
+        data: { status: action === "APPROVE" ? "APPROVED" : "REJECTED", ownerDecisionAt: new Date() }
+      });
+    });
+    res.json({
+      request: { id: result.id, status: result.status, ownerDecisionAt: result.ownerDecisionAt },
+      message: action === "APPROVE"
+        ? "Rental approved."
+        : "Rental rejected. The payment was simulated only; no funds were transferred."
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch("/rental-requests/:requestId/complete", requireAuth, async (req, res, next) => {
+  try {
+    const booking = await prisma.rentalRequest.findUnique({
+      where: { id: req.params.requestId },
+      include: { item: { select: { ownerId: true } } }
+    });
+    if (!booking || (booking.item.ownerId !== req.user.id && booking.renterId !== req.user.id)) {
+      return res.status(404).json({ error: "Rental request not found" });
+    }
+    if (booking.status !== "APPROVED" || booking.endDate > new Date()) {
+      return res.status(409).json({ error: "Only approved rentals that have ended can be completed" });
+    }
+    const updated = await prisma.rentalRequest.update({
+      where: { id: booking.id },
+      data: { status: "COMPLETED" }
+    });
+    res.json({ request: { id: updated.id, status: updated.status } });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.get("/marketplace/flats/:id", async (req, res) => {
@@ -1331,6 +1734,285 @@ router.post("/landlord/flats/:flatId/splits", requireAuth, requireRole("LANDLORD
   res.json({ configured: true, message: "Split rules saved for this flat" });
 });
 
+router.post("/landlord/flats/:flatId/monthly-invoices", requireAuth, requireRole("LANDLORD"), async (req, res, next) => {
+  const schema = z.object({
+    billingMonth: z.string().refine(validBillingMonth, "Billing month must use YYYY-MM format"),
+    currentReading: z.coerce.number().nonnegative(),
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.errors[0].message });
+
+  try {
+    const flat = await prisma.subRoom.findUnique({
+      where: { id: req.params.flatId },
+      include: {
+        listing: true,
+        roomMembers: {
+          where: { status: "APPROVED", isPermanent: true },
+          include: { user: { select: { fullName: true } } }
+        }
+      }
+    });
+    if (!flat || flat.listing.ownerId !== req.user.id) return res.status(404).json({ error: "Flat not found" });
+    if (!flat.roomMembers.length) return res.status(400).json({ error: "Approve at least one permanent member before creating an invoice" });
+
+    const existing = await prisma.paymentLedgerBill.findFirst({
+      where: { subRoomId: flat.id, billingMonth: parsed.data.billingMonth },
+      select: { id: true }
+    });
+    if (existing) return res.status(409).json({ error: "An invoice already exists for this flat and month" });
+
+    const previousMeterReading = await prisma.dummyMeterReading.findFirst({
+      where: { subRoomId: flat.id },
+      orderBy: [{ recordedAt: "desc" }, { id: "desc" }]
+    });
+    const previousReading = decimal(previousMeterReading?.currentReading);
+    if (parsed.data.currentReading < previousReading) {
+      return res.status(400).json({ error: "Current reading must be greater than or equal to the latest saved reading" });
+    }
+
+    const ratePerUnit = 8;
+    const unitsConsumed = parsed.data.currentReading - previousReading;
+    const electricityAmount = Math.round((unitsConsumed * ratePerUnit + Number.EPSILON) * 100) / 100;
+    const rentAmount = decimal(flat.monthlyRent);
+    const dueDate = parseDueDate(parsed.data.dueDate);
+    const rentAllocations = splitAmount(rentAmount, flat.roomMembers, "rentSharePercent");
+    const electricityAllocations = splitAmount(electricityAmount, flat.roomMembers, "utilitySharePercent");
+
+    const result = await prisma.$transaction(async (tx) => {
+      const reading = await tx.dummyMeterReading.create({
+        data: {
+          listingId: flat.listingId,
+          subRoomId: flat.id,
+          previousReading,
+          currentReading: parsed.data.currentReading,
+          unitsConsumed,
+          ratePerUnit,
+          calculatedCost: electricityAmount,
+          billingMonth: parsed.data.billingMonth,
+          sourceType: "MANUAL"
+        }
+      });
+      const bills = [];
+      for (let index = 0; index < flat.roomMembers.length; index += 1) {
+        const member = flat.roomMembers[index];
+        for (const [billType, amount] of [
+          ["RENT", rentAllocations[index].amount],
+          ["ELECTRICITY", electricityAllocations[index].amount]
+        ]) {
+          bills.push(await tx.paymentLedgerBill.create({
+            data: {
+              subRoomId: flat.id,
+              memberId: member.id,
+              billType,
+              billingMonth: parsed.data.billingMonth,
+              dueDate,
+              amount,
+              baseAmount: amount,
+              totalAmount: amount,
+              status: "PENDING"
+            }
+          }));
+        }
+      }
+      return { reading, bills };
+    });
+    res.status(201).json({
+      message: `Monthly invoice created: ₹${(rentAmount + electricityAmount).toFixed(2)} total for the flat`,
+      invoice: {
+        billingMonth: parsed.data.billingMonth,
+        rentAmount,
+        previousReading,
+        currentReading: parsed.data.currentReading,
+        unitsConsumed,
+        ratePerUnit,
+        electricityAmount,
+        totalAmount: rentAmount + electricityAmount,
+        dueDate
+      },
+      bills: result.bills.map((bill) => ({
+        id: bill.id,
+        memberId: bill.memberId,
+        billType: bill.billType,
+        billingMonth: bill.billingMonth,
+        amount: decimal(bill.totalAmount),
+        status: bill.status,
+        dueDate: bill.dueDate
+      }))
+    });
+  } catch (error) {
+    if (error.code === "P2002") return res.status(409).json({ error: "An invoice already exists for this flat and month" });
+    next(error);
+  }
+});
+
+router.get("/landlord/payment-verifications", requireAuth, requireRole("LANDLORD"), async (req, res) => {
+  const bills = await prisma.paymentLedgerBill.findMany({
+    where: {
+      status: "AWAITING_VERIFICATION",
+      subRoom: { listing: { ownerId: req.user.id } }
+    },
+    include: {
+      member: { include: { user: { select: { id: true, fullName: true, email: true, phone: true } } } },
+      subRoom: { include: { listing: { select: { title: true, city: true } } } }
+    },
+    orderBy: { paymentSubmittedAt: "asc" }
+  });
+  const invoices = new Map();
+  for (const bill of bills) {
+    const key = `${bill.subRoomId}:${bill.memberId}:${bill.billingMonth}`;
+    if (!invoices.has(key)) {
+      invoices.set(key, {
+        key,
+        memberId: bill.memberId,
+        userId: bill.member.userId,
+        member: bill.member.user,
+        flatId: bill.subRoomId,
+        flatName: bill.subRoom.name || bill.subRoom.roomName,
+        propertyName: bill.subRoom.listing.title,
+        city: bill.subRoom.listing.city,
+        billingMonth: bill.billingMonth,
+        submittedAt: bill.paymentSubmittedAt,
+        bills: [],
+        totalAmount: 0
+      });
+    }
+    const invoice = invoices.get(key);
+    invoice.bills.push({
+      id: bill.id,
+      billType: bill.billType,
+      amount: decimal(bill.totalAmount),
+      baseAmount: decimal(bill.baseAmount),
+      lateFeeAccrued: decimal(bill.lateFeeAccrued),
+      dueDate: bill.dueDate
+    });
+    invoice.totalAmount += decimal(bill.totalAmount);
+  }
+  res.json({ invoices: [...invoices.values()] });
+});
+
+router.patch("/landlord/payment-verifications/:billId", requireAuth, requireRole("LANDLORD"), async (req, res, next) => {
+  const action = String(req.body.action || "").toUpperCase();
+  if (!["APPROVE", "REJECT"].includes(action)) return res.status(400).json({ error: "Use APPROVE or REJECT" });
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const selectedBill = await tx.paymentLedgerBill.findUnique({
+        where: { id: req.params.billId },
+        include: { subRoom: { include: { listing: true } }, member: true }
+      });
+      if (!selectedBill || selectedBill.subRoom.listing.ownerId !== req.user.id) {
+        throw httpError("Bill not found", 404);
+      }
+      if (selectedBill.status !== "AWAITING_VERIFICATION") {
+        throw httpError("This bill is not awaiting landlord verification", 409);
+      }
+      const bills = await tx.paymentLedgerBill.findMany({
+        where: {
+          subRoomId: selectedBill.subRoomId,
+          memberId: selectedBill.memberId,
+          billingMonth: selectedBill.billingMonth,
+          status: "AWAITING_VERIFICATION"
+        }
+      });
+      if (!bills.length) throw httpError("No submitted bills remain to verify", 409);
+      const now = new Date();
+      const invoiceRef = `TXN-${selectedBill.billingMonth.replace("-", "")}-${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+      const totalAmount = bills.reduce((sum, bill) => sum + decimal(bill.totalAmount), 0);
+
+      if (action === "REJECT") {
+        for (const bill of bills) {
+          await tx.paymentLedgerBill.update({
+            where: { id: bill.id },
+            data: {
+              status: bill.dueDate < now ? "OVERDUE" : "PENDING",
+              paymentSubmittedAt: null,
+              paymentVerifiedAt: null,
+              paidAt: null,
+              receiptRef: null
+            }
+          });
+        }
+        await tx.escrowTransaction.create({
+          data: {
+            ledgerBillId: selectedBill.id,
+            userId: selectedBill.member.userId,
+            subRoomId: selectedBill.subRoomId,
+            memberId: selectedBill.memberId,
+            type: "SIMULATED_PAYMENT_REJECTED",
+            amount: totalAmount,
+            referenceId: `REJ-${invoiceRef}`
+          }
+        });
+        return { bills: [], invoiceRef: null, disbursement: null, totalAmount };
+      }
+
+      const claimed = await tx.paymentLedgerBill.updateMany({
+        where: { id: { in: bills.map((bill) => bill.id) }, status: "AWAITING_VERIFICATION" },
+        data: { status: "PAID", paidAt: now, paymentVerifiedAt: now, receiptRef: invoiceRef }
+      });
+      if (claimed.count !== bills.length) throw httpError("The submitted invoice changed before verification; refresh and try again", 409);
+      await tx.escrowTransaction.create({
+        data: {
+          ledgerBillId: selectedBill.id,
+          userId: selectedBill.member.userId,
+          subRoomId: selectedBill.subRoomId,
+          memberId: selectedBill.memberId,
+          type: "COLLECTED",
+          amount: totalAmount,
+          referenceId: invoiceRef
+        }
+      });
+
+      const monthBills = await tx.paymentLedgerBill.findMany({
+        where: { subRoomId: selectedBill.subRoomId, billingMonth: selectedBill.billingMonth },
+        select: { totalAmount: true, status: true }
+      });
+      let disbursement = null;
+      if (monthBills.length && monthBills.every((bill) => bill.status === "PAID")) {
+        const payoutPrefix = `DISB-${selectedBill.billingMonth}-`;
+        disbursement = await tx.escrowTransaction.findFirst({
+          where: { subRoomId: selectedBill.subRoomId, type: "DISBURSED", referenceId: { startsWith: payoutPrefix } },
+          select: { referenceId: true, amount: true }
+        });
+        if (!disbursement) {
+          const amount = monthBills.reduce((sum, bill) => sum + decimal(bill.totalAmount), 0);
+          const payout = await tx.escrowTransaction.create({
+            data: {
+              userId: selectedBill.subRoom.listing.ownerId,
+              subRoomId: selectedBill.subRoomId,
+              type: "DISBURSED",
+              amount,
+              referenceId: `${payoutPrefix}${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`
+            }
+          });
+          disbursement = { referenceId: payout.referenceId, amount: payout.amount };
+        }
+      }
+      const updatedBills = await tx.paymentLedgerBill.findMany({ where: { id: { in: bills.map((bill) => bill.id) } } });
+      return { bills: updatedBills, invoiceRef, disbursement, totalAmount };
+    });
+    res.json({
+      message: action === "APPROVE"
+        ? "Monthly payment verified and marked complete."
+        : "Payment submission rejected; no funds were transferred in this simulated payment flow.",
+      bills: result.bills.map((bill) => ({
+        id: bill.id,
+        status: bill.status,
+        totalAmount: decimal(bill.totalAmount),
+        paidAt: bill.paidAt,
+        receiptRef: bill.receiptRef
+      })),
+      receiptRef: result.invoiceRef,
+      totalAmount: result.totalAmount,
+      disbursed: Boolean(result.disbursement),
+      disbursementReference: result.disbursement?.referenceId || null
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post("/landlord/flats/:flatId/meter-reading", requireAuth, requireRole("LANDLORD"), async (req, res, next) => {
   const schema = z.object({
     billingMonth: z.string().refine(validBillingMonth, "Billing month must use YYYY-MM format"),
@@ -1584,80 +2266,147 @@ router.post("/tenant/bills/:billId/pay", requireAuth, requireVerified, async (re
       if (bill.member.status !== "APPROVED" || !bill.member.isPermanent) {
         throw httpError("Only confirmed room members can pay bills", 403);
       }
-      if (!["PENDING", "OVERDUE"].includes(bill.status)) {
-        throw httpError("This bill is not currently payable", 409);
-      }
-
-      const paidAt = new Date();
-      const receiptRef = `TXN-${bill.billingMonth.replace("-", "")}-${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
-      const claimedBill = await tx.paymentLedgerBill.updateMany({
-        where: { id: bill.id, status: { in: ["PENDING", "OVERDUE"] } },
-        data: { status: "PAID", paidAt, receiptRef }
+      const monthBills = await tx.paymentLedgerBill.findMany({
+        where: { subRoomId: bill.subRoomId, memberId: bill.memberId, billingMonth: bill.billingMonth }
       });
-      if (claimedBill.count !== 1) throw httpError("This bill has already been paid", 409);
-      const updatedBill = await tx.paymentLedgerBill.findUnique({ where: { id: bill.id } });
+      if (monthBills.some((monthBill) => monthBill.status === "AWAITING_VERIFICATION")) {
+        throw httpError("This month's payment is already awaiting landlord verification", 409);
+      }
+      const payableBills = monthBills.filter((monthBill) => ["PENDING", "OVERDUE"].includes(monthBill.status));
+      if (!payableBills.length) throw httpError("This month's invoice is not currently payable", 409);
+
+      const submittedAt = new Date();
+      const referenceId = `SUB-${bill.billingMonth.replace("-", "")}-${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+      const claimedBills = await tx.paymentLedgerBill.updateMany({
+        where: {
+          id: { in: payableBills.map((monthBill) => monthBill.id) },
+          status: { in: ["PENDING", "OVERDUE"] }
+        },
+        data: { status: "AWAITING_VERIFICATION", paymentSubmittedAt: submittedAt }
+      });
+      if (claimedBills.count !== payableBills.length) {
+        throw httpError("This month's invoice changed before submission; refresh and try again", 409);
+      }
+      const updatedBills = await tx.paymentLedgerBill.findMany({
+        where: { id: { in: payableBills.map((monthBill) => monthBill.id) } }
+      });
+      const invoiceTotal = updatedBills.reduce((sum, monthBill) => sum + decimal(monthBill.totalAmount), 0);
       await tx.escrowTransaction.create({
         data: {
-          ledgerBillId: bill.id,
+          ledgerBillId: updatedBills[0].id,
           userId: req.user.id,
           subRoomId: bill.subRoomId,
           memberId: bill.memberId,
-          type: "COLLECTED",
-          amount: bill.totalAmount,
-          referenceId: receiptRef
+          type: "SIMULATED_PAYMENT_SUBMITTED",
+          amount: invoiceTotal,
+          referenceId
         }
       });
-
-      const monthBills = await tx.paymentLedgerBill.findMany({
-        where: { subRoomId: bill.subRoomId, billingMonth: bill.billingMonth },
-        select: { totalAmount: true, status: true }
-      });
-      let disbursement = null;
-      if (monthBills.length && monthBills.every((monthBill) => monthBill.status === "PAID")) {
-        const payoutPrefix = `DISB-${bill.billingMonth}-`;
-        disbursement = await tx.escrowTransaction.findFirst({
-          where: {
-            subRoomId: bill.subRoomId,
-            type: "DISBURSED",
-            referenceId: { startsWith: payoutPrefix }
-          },
-          select: { referenceId: true, amount: true }
-        });
-        if (!disbursement) {
-          const amount = monthBills.reduce((sum, monthBill) => sum + decimal(monthBill.totalAmount), 0);
-          const payout = await tx.escrowTransaction.create({
-            data: {
-              userId: bill.subRoom.listing.ownerId,
-              subRoomId: bill.subRoomId,
-              type: "DISBURSED",
-              amount,
-              referenceId: `${payoutPrefix}${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`
-            }
-          });
-          disbursement = { referenceId: payout.referenceId, amount: payout.amount };
-        }
-      }
-
-      return { bill: updatedBill, disbursement };
+      return { bills: updatedBills, referenceId, invoiceTotal };
     });
 
     res.json({
-      bill: {
-        id: result.bill.id,
-        status: result.bill.status,
-        amount: decimal(result.bill.amount),
-        baseAmount: decimal(result.bill.baseAmount),
-        lateFeeAccrued: decimal(result.bill.lateFeeAccrued),
-        totalAmount: decimal(result.bill.totalAmount),
-        billType: result.bill.billType,
-        billingMonth: result.bill.billingMonth,
-        paidAt: result.bill.paidAt,
-        receiptRef: result.bill.receiptRef
-      },
-      receiptRef: result.bill.receiptRef,
-      disbursed: Boolean(result.disbursement),
-      disbursementReference: result.disbursement?.referenceId || null
+      bills: result.bills.map((monthBill) => ({
+        id: monthBill.id,
+        status: monthBill.status,
+        billType: monthBill.billType,
+        billingMonth: monthBill.billingMonth,
+        totalAmount: decimal(monthBill.totalAmount),
+        paymentSubmittedAt: monthBill.paymentSubmittedAt
+      })),
+      paymentReference: result.referenceId,
+      invoiceTotal: result.invoiceTotal,
+      message: "Simulated payment submitted and awaiting landlord verification. No real money was charged."
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/bills/:billId/invoice.pdf", requireAuth, async (req, res, next) => {
+  try {
+    const bill = await prisma.paymentLedgerBill.findUnique({
+      where: { id: req.params.billId },
+      include: {
+        member: { include: { user: true } },
+        subRoom: { include: { listing: { include: { owner: true } } } }
+      }
+    });
+    if (!bill) return res.status(404).json({ error: "Bill not found" });
+    const isTenant = bill.member.userId === req.user.id;
+    const isLandlord = bill.subRoom.listing.ownerId === req.user.id;
+    if (!isTenant && !isLandlord && req.user.accountType !== "ADMIN") {
+      return res.status(403).json({ error: "You are not allowed to download this invoice" });
+    }
+
+    const [bills, meterReading] = await Promise.all([
+      prisma.paymentLedgerBill.findMany({
+        where: {
+          subRoomId: bill.subRoomId,
+          memberId: bill.memberId,
+          billingMonth: bill.billingMonth
+        },
+        orderBy: { billType: "asc" }
+      }),
+      prisma.dummyMeterReading.findFirst({
+        where: { subRoomId: bill.subRoomId, billingMonth: bill.billingMonth },
+        orderBy: [{ recordedAt: "desc" }, { id: "desc" }]
+      })
+    ]);
+    const tenant = bill.member.user;
+    const flat = bill.subRoom;
+    const property = flat.listing;
+    const formatAmount = (value) => `₹${decimal(value).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const total = bills.reduce((sum, item) => sum + decimal(item.totalAmount), 0);
+    const paymentStatus = bills.every((item) => item.status === "PAID")
+      ? "COMPLETED"
+      : bills.some((item) => item.status === "AWAITING_VERIFICATION")
+        ? "AWAITING LANDLORD VERIFICATION"
+        : "UNPAID";
+    const filename = `Rentify-Invoice-${bill.billingMonth}-${bill.memberId.slice(0, 8)}.pdf`;
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    const document = new PDFDocument({ size: "A4", margin: 48, info: { Title: "Rentify Monthly Rent Invoice" } });
+    document.pipe(res);
+    document.font(receiptFontPath);
+    document.fontSize(22).fillColor("#0f172a").text("Rentify Monthly Invoice");
+    document.moveDown(0.5).fontSize(10).fillColor("#334155")
+      .text(`Billing month: ${bill.billingMonth}`)
+      .text(`Invoice status: ${paymentStatus}`)
+      .text(`Due date: ${new Date(bill.dueDate).toLocaleDateString("en-IN")}`);
+    document.moveDown().fontSize(13).fillColor("#0f172a").text("Member");
+    document.fontSize(10).fillColor("#334155")
+      .text(`Name: ${tenant.fullName}`)
+      .text(`Email: ${tenant.email}`)
+      .text(`Phone: ${tenant.phone}`);
+    document.moveDown().fontSize(13).fillColor("#0f172a").text("Property");
+    document.fontSize(10).fillColor("#334155")
+      .text(`Landlord: ${property.owner.fullName}`)
+      .text(`Property: ${property.title}`)
+      .text(`Address: ${property.address}, ${property.city}`)
+      .text(`Flat: ${flat.name || flat.roomName} · ${flat.floor || "Floor not specified"}`);
+    document.moveDown().fontSize(13).fillColor("#0f172a").text("Monthly charges");
+    document.fontSize(10).fillColor("#334155");
+    for (const item of bills) {
+      document.text(`${item.billType}: ${formatAmount(item.baseAmount)}${decimal(item.lateFeeAccrued) ? ` + late fee ${formatAmount(item.lateFeeAccrued)}` : ""} = ${formatAmount(item.totalAmount)}`);
+    }
+    if (meterReading) {
+      document.moveDown(0.5).fontSize(11).fillColor("#0f172a").text("Electricity meter calculation");
+      document.fontSize(10).fillColor("#334155")
+        .text(`Previous reading: ${decimal(meterReading.previousReading)} units`)
+        .text(`Current reading: ${decimal(meterReading.currentReading)} units`)
+        .text(`Units used: ${decimal(meterReading.unitsConsumed)} × ₹${decimal(meterReading.ratePerUnit)} = ${formatAmount(meterReading.calculatedCost)}`);
+    }
+    document.moveDown().fontSize(13).fillColor("#0f172a").text(`Total due: ${formatAmount(total)}`);
+    if (bills.some((item) => item.status === "AWAITING_VERIFICATION")) {
+      document.fontSize(10).fillColor("#334155").text("Payment has been submitted in simulation and is not complete until the landlord verifies it. No real money is processed.");
+    } else if (paymentStatus === "COMPLETED") {
+      document.fontSize(10).fillColor("#334155").text(`Landlord verified at: ${new Date(bill.paymentVerifiedAt || bill.paidAt).toLocaleString("en-IN")}`);
+    } else {
+      document.fontSize(10).fillColor("#334155").text("This invoice is not a payment receipt. It is complete only after landlord verification.");
+    }
+    document.end();
   } catch (error) {
     next(error);
   }
@@ -1774,7 +2523,9 @@ router.get("/tenant/my-rooms", requireAuth, requireVerified, async (req, res) =>
       bills: bills.map((bill) => ({
         id: bill.id, month: bill.billingMonth, billType: bill.billType, amount: decimal(bill.totalAmount),
         baseAmount: decimal(bill.baseAmount), lateFeeAccrued: decimal(bill.lateFeeAccrued),
-        status: bill.status, dueDate: bill.dueDate, paidAt: bill.paidAt, receiptRef: bill.receiptRef
+        status: bill.status, dueDate: bill.dueDate, paidAt: bill.paidAt,
+        paymentSubmittedAt: bill.paymentSubmittedAt, paymentVerifiedAt: bill.paymentVerifiedAt,
+        receiptRef: bill.receiptRef
       }))
     };
   }));

@@ -7,6 +7,7 @@
     "build": "npm run build -w client",
     "start": "npm run start -w server",
     "db:migrate": "npm run db:migrate -w server",
+    "db:deploy": "npm run db:deploy -w server",
     "db:seed": "npm run db:seed -w server"
   },
   "devDependencies": {

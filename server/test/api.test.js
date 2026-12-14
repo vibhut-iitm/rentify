@@ -405,7 +405,7 @@ test("tenant KYC can be submitted and manually approved by an admin", async () =
   }
 });
 
-test("landlord can generate flat bills and tenant payments update the member ledger", async () => {
+test("monthly invoices use saved meter readings and require landlord payment verification", async () => {
   const suffix = randomUUID();
   const landlordEmail = `billing-landlord-${suffix}@example.test`;
   const tenantEmail = `billing-tenant-${suffix}@example.test`;
@@ -493,37 +493,50 @@ test("landlord can generate flat bills and tenant payments update the member led
       rentShares: { [tenantId]: 75, [secondTenantId]: 25 },
       utilityShares: { [tenantId]: 60, [secondTenantId]: 40 }
     }).expect(200);
-    const generated = await landlordSession.post(`/api/landlord/flats/${flatId}/generate-bills`).send({
+    const flat = await prisma.subRoom.findUnique({ where: { id: flatId } });
+    await prisma.dummyMeterReading.create({
+      data: {
+        listingId: flat.listingId,
+        subRoomId: flatId,
+        previousReading: 0,
+        currentReading: 1200,
+        unitsConsumed: 1200,
+        ratePerUnit: 8,
+        calculatedCost: 9600,
+        billingMonth: "2026-11",
+        sourceType: "MANUAL"
+      }
+    });
+    const invoice = await landlordSession.post(`/api/landlord/flats/${flatId}/monthly-invoices`).send({
       billingMonth: "2026-12",
-      dueDate: "2026-12-31",
-      waterAmount: 0,
-      maintenanceAmount: 0
+      currentReading: 1350,
+      dueDate: "2026-12-31"
     }).expect(201);
-    assert.equal(generated.body.bills.length, 2);
-    assert.deepEqual(generated.body.bills.map((bill) => bill.amount).sort((a, b) => a - b), [300, 900]);
-    await landlordSession.post(`/api/landlord/flats/${flatId}/generate-bills`).send({
+    assert.equal(invoice.body.invoice.previousReading, 1200);
+    assert.equal(invoice.body.invoice.unitsConsumed, 150);
+    assert.equal(invoice.body.invoice.ratePerUnit, 8);
+    assert.equal(invoice.body.invoice.electricityAmount, 1200);
+    assert.equal(invoice.body.invoice.totalAmount, 2400);
+    assert.equal(invoice.body.bills.length, 4);
+    assert.deepEqual(
+      invoice.body.bills.filter((bill) => bill.billType === "RENT").map((bill) => bill.amount).sort((a, b) => a - b),
+      [300, 900]
+    );
+    assert.deepEqual(
+      invoice.body.bills.filter((bill) => bill.billType === "ELECTRICITY").map((bill) => bill.amount).sort((a, b) => a - b),
+      [480, 720]
+    );
+    await landlordSession.post(`/api/landlord/flats/${flatId}/monthly-invoices`).send({
       billingMonth: "2026-12",
+      currentReading: 1400,
       dueDate: "2026-12-31"
     }).expect(409);
-
-    const meterReading = await landlordSession.post(`/api/landlord/flats/${flatId}/meter-reading`).send({
-      billingMonth: "2026-12",
-      previousReading: 1200,
-      currentReading: 1350,
-      ratePerUnit: 8,
-      dueDate: "2026-12-31"
-    }).expect(201);
-    assert.equal(meterReading.body.reading.unitsConsumed, 150);
-    assert.equal(meterReading.body.reading.totalElectricityAmount, 1200);
-    assert.equal(meterReading.body.bills.length, 2);
-    assert.deepEqual(meterReading.body.bills.map((bill) => bill.amount).sort((a, b) => a - b), [480, 720]);
     const flatDetails = await landlordSession.get(`/api/landlord/flats/${flatId}/members`).expect(200);
     assert.equal(flatDetails.body.flat.latestMeterReading.currentReading, 1350);
-    await landlordSession.post(`/api/landlord/flats/${flatId}/meter-reading`).send({
-      billingMonth: "2026-12",
+    await landlordSession.post(`/api/landlord/flats/${flatId}/monthly-invoices`).send({
+      billingMonth: "2027-01",
       currentReading: 1200,
-      ratePerUnit: 8,
-      dueDate: "2026-12-31"
+      dueDate: "2027-01-31"
     }).expect(400);
 
     const tenantRooms = await tenantSession.get("/api/tenant/my-rooms").expect(200);
@@ -534,18 +547,34 @@ test("landlord can generate flat bills and tenant payments update the member led
     const secondTenantBills = secondTenantRooms.body.rooms[0].bills;
     assert.equal(secondTenantBills.length, 2);
 
-    const rentPayment = await tenantSession.post(`/api/tenant/bills/${bills.find((bill) => bill.billType === "RENT").id}/pay`).send({}).expect(200);
-    assert.match(rentPayment.body.receiptRef, /^TXN-202612-[A-F0-9]{8}$/);
-    assert.equal(rentPayment.body.disbursed, false);
-    const electricityPayment = await tenantSession.post(`/api/tenant/bills/${bills.find((bill) => bill.billType === "ELECTRICITY").id}/pay`).send({}).expect(200);
-    assert.equal(electricityPayment.body.bill.status, "PAID");
-    assert.equal(electricityPayment.body.disbursed, false);
-    await tenantSession.post(`/api/tenant/bills/${electricityPayment.body.bill.id}/pay`).send({}).expect(409);
+    const tenantPayment = await tenantSession.post(`/api/tenant/bills/${bills[0].id}/pay`).send({}).expect(200);
+    assert.equal(tenantPayment.body.bills.length, 2);
+    assert.ok(tenantPayment.body.bills.every((bill) => bill.status === "AWAITING_VERIFICATION"));
+    assert.equal(tenantPayment.body.invoiceTotal, 1620);
+    assert.match(tenantPayment.body.message, /awaiting landlord verification/i);
+    await tenantSession.post(`/api/tenant/bills/${bills[1].id}/pay`).send({}).expect(409);
+    const rejectedPayment = await landlordSession.patch(`/api/landlord/payment-verifications/${tenantPayment.body.bills[0].id}`).send({ action: "REJECT" }).expect(200);
+    assert.match(rejectedPayment.body.message, /no funds were transferred/i);
+    const billsAfterRejection = (await tenantSession.get("/api/tenant/my-rooms").expect(200)).body.rooms[0].bills;
+    assert.ok(billsAfterRejection.every((bill) => bill.status === "PENDING"));
+    const resubmittedTenantPayment = await tenantSession.post(`/api/tenant/bills/${bills[0].id}/pay`).send({}).expect(200);
+    assert.equal(resubmittedTenantPayment.body.invoiceTotal, 1620);
+    const secondTenantPayment = await secondTenantSession.post(`/api/tenant/bills/${secondTenantBills[0].id}/pay`).send({}).expect(200);
+    assert.equal(secondTenantPayment.body.invoiceTotal, 780);
 
-    const secondRentPayment = await secondTenantSession.post(`/api/tenant/bills/${secondTenantBills.find((bill) => bill.billType === "RENT").id}/pay`).send({}).expect(200);
-    assert.equal(secondRentPayment.body.disbursed, false);
-    const finalPayment = await secondTenantSession.post(`/api/tenant/bills/${secondTenantBills.find((bill) => bill.billType === "ELECTRICITY").id}/pay`).send({}).expect(200);
-    assert.equal(finalPayment.body.disbursed, true);
+    const verificationQueue = await landlordSession.get("/api/landlord/payment-verifications").expect(200);
+    assert.equal(verificationQueue.body.invoices.length, 2);
+    const tenantInvoice = verificationQueue.body.invoices.find((item) => item.userId === tenantId);
+    const secondTenantInvoice = verificationQueue.body.invoices.find((item) => item.userId === secondTenantId);
+    assert.ok(tenantInvoice && secondTenantInvoice);
+    const verifiedTenantPayment = await landlordSession.patch(`/api/landlord/payment-verifications/${tenantInvoice.bills[0].id}`).send({ action: "APPROVE" }).expect(200);
+    assert.equal(verifiedTenantPayment.body.bills.length, 2);
+    assert.ok(verifiedTenantPayment.body.bills.every((bill) => bill.status === "PAID"));
+    assert.match(verifiedTenantPayment.body.receiptRef, /^TXN-202612-[A-F0-9]{8}$/);
+    assert.equal(verifiedTenantPayment.body.disbursed, false);
+    const verifiedSecondPayment = await landlordSession.patch(`/api/landlord/payment-verifications/${secondTenantInvoice.bills[0].id}`).send({ action: "APPROVE" }).expect(200);
+    assert.equal(verifiedSecondPayment.body.disbursed, true);
+    await tenantSession.post(`/api/tenant/bills/${bills[0].id}/pay`).send({}).expect(409);
 
     const summary = await landlordSession.get("/api/landlord/dashboard-summary").expect(200);
     assert.equal(summary.body.totalPaidBills.count, 4);
@@ -554,6 +583,9 @@ test("landlord can generate flat bills and tenant payments update the member led
     assert.equal(ledger.body.paidBills.length, 2);
     assert.ok(ledger.body.paidBills.every((bill) => bill.receiptRef.startsWith("TXN-202612-")));
     const paidRent = bills.find((bill) => bill.billType === "RENT");
+    const tenantInvoicePdf = await tenantSession.get(`/api/bills/${paidRent.id}/invoice.pdf`).expect(200);
+    assert.match(tenantInvoicePdf.headers["content-type"], /application\/pdf/);
+    assert.ok(tenantInvoicePdf.body.length > 500);
     const tenantReceipt = await tenantSession.get(`/api/bills/${paidRent.id}/receipt.pdf`).expect(200);
     assert.match(tenantReceipt.headers["content-type"], /application\/pdf/);
     assert.match(tenantReceipt.headers["content-disposition"], /Rentify-Receipt-TXN-202612-/);
@@ -564,6 +596,107 @@ test("landlord can generate flat bills and tenant payments update the member led
     if (flatId) await prisma.escrowTransaction.deleteMany({ where: { subRoomId: flatId } });
     if (landlordId) await prisma.listing.deleteMany({ where: { ownerId: landlordId } });
     await prisma.user.deleteMany({ where: { id: { in: [landlordId, tenantId, secondTenantId].filter(Boolean) } } });
+  }
+});
+
+test("rental items support bounded photos, date requests, and owner decisions", async () => {
+  const suffix = randomUUID();
+  const ownerEmail = `item-owner-${suffix}@example.test`;
+  const renterEmail = `item-renter-${suffix}@example.test`;
+  const password = "RentalTest123!";
+  let ownerId;
+  let renterId;
+  try {
+    const ownerRegistration = await request(app).post("/api/auth/register").send({
+      fullName: "Item Owner",
+      username: `item-owner-${suffix.slice(0, 8)}`,
+      email: ownerEmail,
+      phone: `ITEM-OWNER-${suffix.slice(0, 8)}`,
+      password,
+      accountType: "LANDLORD"
+    }).expect(201);
+    ownerId = ownerRegistration.body.user.id;
+
+    const renterRegistration = await request(app).post("/api/auth/register").send({
+      fullName: "Item Renter",
+      username: `item-renter-${suffix.slice(0, 8)}`,
+      email: renterEmail,
+      phone: `ITEM-RENTER-${suffix.slice(0, 8)}`,
+      password,
+      accountType: "TENANT"
+    }).expect(201);
+    renterId = renterRegistration.body.user.id;
+    await prisma.user.update({ where: { id: renterId }, data: { kycStatus: "VERIFIED" } });
+
+    const ownerSession = request.agent(app);
+    await ownerSession.post("/api/auth/login").send({ email: ownerEmail, password }).expect(200);
+    const renterSession = request.agent(app);
+    await renterSession.post("/api/auth/login").send({ email: renterEmail, password }).expect(200);
+
+    let tooManyPhotos = ownerSession.post("/api/rental-items");
+    for (let index = 0; index < 6; index += 1) {
+      tooManyPhotos = tooManyPhotos.attach("photos", Buffer.from([0xff, 0xd8, 0xff, 0xd9]), {
+        filename: `camera-${index}.jpg`,
+        contentType: "image/jpeg"
+      });
+    }
+    await tooManyPhotos.expect(400);
+
+    const fillItemFields = (upload) => upload
+      .field("title", "Test Camera")
+      .field("description", "A camera available for short rentals.")
+      .field("category", "Camera")
+      .field("city", "Lucknow")
+      .field("address", "Gomti Nagar")
+      .field("price", "100")
+      .field("billingUnit", "DAY")
+      .field("terms", "Return the camera in its case.");
+    await fillItemFields(ownerSession.post("/api/rental-items")).expect(400);
+    const created = await fillItemFields(ownerSession.post("/api/rental-items"))
+      .attach("photos", Buffer.from([0xff, 0xd8, 0xff, 0xd9]), { filename: "camera.jpg", contentType: "image/jpeg" })
+      .expect(201);
+    const itemId = created.body.item.id;
+    assert.equal(created.body.item.photos.length, 1);
+    assert.equal(created.body.item.price, 100);
+    assert.equal(created.body.item.billingUnit, "DAY");
+
+    const photo = await request(app).get(created.body.item.photos[0].url).expect(200);
+    assert.match(photo.headers["content-type"], /image\/jpeg/);
+    assert.match(photo.headers["cache-control"], /max-age=86400/);
+    const marketplace = await request(app).get("/api/marketplace/rental-items?city=Lucknow").expect(200);
+    assert.equal(marketplace.body.items.length, 1);
+    assert.equal(marketplace.body.items[0].photos.length, 1);
+    assert.equal("data" in marketplace.body.items[0].photos[0], false);
+    assert.equal((await request(app).get("/api/marketplace/rental-items?city=Delhi").expect(200)).body.items.length, 0);
+
+    const startDate = new Date();
+    startDate.setUTCDate(startDate.getUTCDate() + 2);
+    const endDate = new Date(startDate);
+    endDate.setUTCDate(endDate.getUTCDate() + 2);
+    const toDateInput = (value) => value.toISOString().slice(0, 10);
+    const dates = { startDate: toDateInput(startDate), endDate: toDateInput(endDate) };
+
+    const submitted = await renterSession.post(`/api/rental-items/${itemId}/requests`).send(dates).expect(201);
+    assert.equal(submitted.body.request.status, "PENDING_OWNER_APPROVAL");
+    assert.equal(submitted.body.request.totalAmount, 200);
+    assert.equal(submitted.body.simulatedPayment, true);
+    await renterSession.post(`/api/rental-items/${itemId}/requests`).send(dates).expect(409);
+
+    const ownerHistory = await ownerSession.get("/api/rental-items/mine").expect(200);
+    assert.equal(ownerHistory.body.items[0].requests.length, 1);
+    assert.equal(ownerHistory.body.items[0].requests[0].renter.id, renterId);
+    const rejected = await ownerSession.patch(`/api/rental-requests/${submitted.body.request.id}/decision`).send({ action: "REJECT" }).expect(200);
+    assert.equal(rejected.body.request.status, "REJECTED");
+    assert.match(rejected.body.message, /no funds were transferred/i);
+
+    const resubmitted = await renterSession.post(`/api/rental-items/${itemId}/requests`).send(dates).expect(201);
+    const approved = await ownerSession.patch(`/api/rental-requests/${resubmitted.body.request.id}/decision`).send({ action: "APPROVE" }).expect(200);
+    assert.equal(approved.body.request.status, "APPROVED");
+    const renterHistory = await renterSession.get("/api/rental-items/mine").expect(200);
+    assert.equal(renterHistory.body.rentals.length, 2);
+    assert.ok(renterHistory.body.rentals.some((rental) => rental.status === "APPROVED"));
+  } finally {
+    await prisma.user.deleteMany({ where: { id: { in: [ownerId, renterId].filter(Boolean) } } });
   }
 });
 

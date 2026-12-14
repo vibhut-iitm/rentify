@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { LogOut, MapPin, Menu, Search, UserCircle, X } from "lucide-react";
+import { LogOut, MapPin, Menu, Package, Search, UserCircle, X } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import logo from "../assets/logo_rentify.png";
 import { api } from "../api";
 
-const cityOptions = ["Prayagraj", "Lucknow", "Varanasi", "Kanpur", "Noida", "Delhi"];
+const cityOptions = ["India", "Prayagraj", "Lucknow", "Varanasi", "Kanpur", "Noida", "Delhi"];
 const bhkOptions = ["", "1 RK", "1 BHK", "2 BHK", "3 BHK", "4 BHK", "Studio", "Shared"];
 
 export default function Navbar({ user, onLogout, authPage = false }) {
@@ -28,11 +28,12 @@ export default function Navbar({ user, onLogout, authPage = false }) {
   function updateMarketplaceParams(updates) {
     const next = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(updates)) {
-      if (value) next.set(key, value);
+      const normalizedValue = key === "city" && /^(all\s+)?india$/i.test(value.trim()) ? "" : value;
+      if (normalizedValue) next.set(key, normalizedValue);
       else next.delete(key);
     }
     const query = next.toString();
-    navigate({ pathname: "/", search: query ? `?${query}` : "" });
+    navigate({ pathname: "/", search: query ? `?${query}` : "" }, { replace: true });
     closeMobileMenu();
   }
 
@@ -88,10 +89,8 @@ export default function Navbar({ user, onLogout, authPage = false }) {
               <label className="location">
                 <MapPin size={17} />
                 <span><small>Renting in</small>
-                  <select aria-label="Filter by city" value={city} onChange={(event) => updateMarketplaceParams({ city: event.target.value })}>
-                    <option value="">All cities</option>
-                    {cityOptions.map((option) => <option key={option} value={option}>{option}</option>)}
-                  </select>
+                  <input aria-label="Filter by city" list="rentify-cities" value={city} placeholder="All India" onChange={(event) => updateMarketplaceParams({ city: event.target.value })} />
+                  <datalist id="rentify-cities">{cityOptions.map((option) => <option key={option} value={option} />)}</datalist>
                 </span>
               </label>
               <form className="search" role="search" onSubmit={(event) => { event.preventDefault(); updateMarketplaceParams({ search }); }}>
@@ -114,6 +113,9 @@ export default function Navbar({ user, onLogout, authPage = false }) {
             ) : user ? (
               <Link to="/tenant" onClick={closeMobileMenu}>My Flat</Link>
             ) : null}
+            {user && !user.isAdmin && <Link to="/my-rentals" onClick={closeMobileMenu}>My Rentals</Link>}
+            {user && !user.isAdmin && <Link to="/items/new" onClick={closeMobileMenu}>List an Item</Link>}
+            {user?.isAdmin && <Link to="/admin/rentals" onClick={closeMobileMenu}>Rental Reports</Link>}
           </nav>
         </div>
         <div className="navbar-actions">
@@ -137,11 +139,13 @@ export default function Navbar({ user, onLogout, authPage = false }) {
       {isMarketplace && (
         <nav className="category-ribbon" aria-label="Popular listing filters">
           {ribbonFilters.map(([label, filters]) => (
-            <button key={label} type="button" onClick={() => updateMarketplaceParams({ bhkSize: "", furnishing: "", ...filters })}>{label}</button>
+            <button key={label} type="button" onClick={() => updateMarketplaceParams({ type: "flats", itemCategory: "", bhkSize: "", furnishing: "", ...filters })}>{label}</button>
           ))}
           <Link to={user?.isAdmin ? "/admin/landlords" : user?.isLandlord ? "/landlord" : "/login"} onClick={closeMobileMenu}>
             {user?.isAdmin ? "Landlord Properties" : "List Your Property"}
           </Link>
+          <Link to={user && !user.isAdmin ? "/items/new" : "/login"} onClick={closeMobileMenu}><Package size={15} /> List an Item</Link>
+          {user && <Link to={user.isAdmin ? "/admin/rentals" : "/my-rentals"} onClick={closeMobileMenu}>{user.isAdmin ? "Rental Reports" : "My Rentals"}</Link>}
         </nav>
       )}
     </>

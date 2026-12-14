@@ -31,32 +31,25 @@ function centsPerMember(total, members, shareField) {
 
 const money = (amount) => `₹${Number(amount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export default function FlatBillingModal({ open, type, flat, members, onClose, onCreated }) {
+export default function FlatBillingModal({ open, flat, members, onClose, onCreated }) {
   const [billingMonth, setBillingMonth] = useState(currentMonth);
   const [dueDate, setDueDate] = useState(`${currentMonth()}-06`);
-  const [previousReading, setPreviousReading] = useState("0");
   const [currentReading, setCurrentReading] = useState("");
-  const [ratePerUnit, setRatePerUnit] = useState("8");
-  const [waterAmount, setWaterAmount] = useState("0");
-  const [maintenanceAmount, setMaintenanceAmount] = useState("0");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const previousReading = Number(flat.latestMeterReading?.currentReading ?? 0);
 
   useEffect(() => {
     if (!open) return;
     const month = currentMonth();
     setBillingMonth(month);
     setDueDate(`${month}-06`);
-    setPreviousReading(String(flat.latestMeterReading?.currentReading ?? 0));
     setCurrentReading("");
-    setRatePerUnit(String(flat.electricityRate || 8));
-    setWaterAmount("0");
-    setMaintenanceAmount("0");
     setError("");
-  }, [open, flat.id, flat.latestMeterReading?.currentReading, flat.electricityRate]);
+  }, [open, flat.id]);
 
-  const unitsConsumed = Math.max(0, Number(currentReading || 0) - Number(previousReading || 0));
-  const electricityTotal = unitsConsumed * Number(ratePerUnit || 0);
+  const unitsConsumed = Math.max(0, Number(currentReading || 0) - previousReading);
+  const electricityTotal = unitsConsumed * 8;
   const electricityShares = useMemo(
     () => centsPerMember(electricityTotal, members, "utilitySharePercent"),
     [electricityTotal, members]
@@ -65,18 +58,13 @@ export default function FlatBillingModal({ open, type, flat, members, onClose, o
     () => centsPerMember(Number(flat.monthlyRent), members, "rentSharePercent"),
     [flat.monthlyRent, members]
   );
-  const waterShares = useMemo(
-    () => centsPerMember(Number(waterAmount || 0), members, "utilitySharePercent"),
-    [waterAmount, members]
-  );
-  const maintenanceShares = useMemo(
-    () => centsPerMember(Number(maintenanceAmount || 0), members, "utilitySharePercent"),
-    [maintenanceAmount, members]
-  );
   const memberCount = members.length;
   const splitRulesIncomplete = ["rentSharePercent", "utilitySharePercent"].some((field) => {
     const hasAny = members.some((member) => member[field] !== null && member[field] !== undefined);
-    return hasAny && members.some((member) => member[field] === null || member[field] === undefined);
+    if (!hasAny) return false;
+    if (members.some((member) => member[field] === null || member[field] === undefined)) return true;
+    const total = members.reduce((sum, member) => sum + Number(member[field]), 0);
+    return Math.abs(total - 100) > 0.01;
   });
 
   if (!open) return null;
@@ -85,21 +73,20 @@ export default function FlatBillingModal({ open, type, flat, members, onClose, o
     event.preventDefault();
     setError("");
     if (!memberCount) {
-      setError("Approve at least one permanent member before generating bills.");
+      setError("Approve at least one permanent member before creating an invoice.");
       return;
     }
-    if (type === "meter" && Number(currentReading) < Number(previousReading)) {
+    if (Number(currentReading) < previousReading) {
       setError("Current reading must be greater than or equal to previous reading.");
       return;
     }
 
     setSaving(true);
     try {
-      const path = `/landlord/flats/${flat.id}/${type === "meter" ? "meter-reading" : "generate-bills"}`;
-      const body = type === "meter"
-        ? { billingMonth, previousReading: Number(previousReading), currentReading: Number(currentReading), ratePerUnit: Number(ratePerUnit), dueDate }
-        : { billingMonth, dueDate, waterAmount: Number(waterAmount), maintenanceAmount: Number(maintenanceAmount) };
-      const result = await api(path, { method: "POST", body: JSON.stringify(body) });
+      const result = await api(`/landlord/flats/${flat.id}/monthly-invoices`, {
+        method: "POST",
+        body: JSON.stringify({ billingMonth, currentReading: Number(currentReading), dueDate })
+      });
       await onCreated(result);
     } catch (requestError) {
       setError(requestError.message);
@@ -120,7 +107,7 @@ export default function FlatBillingModal({ open, type, flat, members, onClose, o
         <div className="modal-header">
           <div>
             <span className="eyebrow">{flat.name}</span>
-            <h2 id="flat-billing-title">{type === "meter" ? "Enter Meter Reading" : "Generate Monthly Bills"}</h2>
+            <h2 id="flat-billing-title">Create Monthly Invoice</h2>
           </div>
           <button className="icon-close" type="button" onClick={onClose} aria-label="Close"><X size={20} /></button>
         </div>
@@ -135,74 +122,43 @@ export default function FlatBillingModal({ open, type, flat, members, onClose, o
             </label>
           </div>
 
-          {type === "meter" ? (
-            <>
-              {splitRulesIncomplete && <div className="alert">Update split rules for every confirmed member before generating this bill.</div>}
-              <div className="form-grid">
-                <label>Previous reading (kWh)
-                  <input type="number" min="0" step="0.01" value={previousReading} onChange={(event) => setPreviousReading(event.target.value)} required />
-                </label>
-                <label>Current reading (kWh)
-                  <input type="number" min="0" step="0.01" value={currentReading} onChange={(event) => setCurrentReading(event.target.value)} required />
-                </label>
-                <label>Rate per unit (₹/kWh)
-                  <input type="number" min="0" step="0.01" value={ratePerUnit} onChange={(event) => setRatePerUnit(event.target.value)} required />
-                </label>
-              </div>
-              <section className="billing-preview">
-                <h3>Electricity bill preview</h3>
-                <div className="billing-preview-totals">
-                  <span>Units consumed<strong>{unitsConsumed.toLocaleString("en-IN")} kWh</strong></span>
-                  <span>Total electricity bill<strong>{money(electricityTotal)}</strong></span>
-                </div>
-                <div className="billing-share-list">
-                  {electricityShares.map((share, index) => (
-                    <span key={`${share.name}-${index}`}>{share.name}<strong>{money(share.amount)}</strong></span>
-                  ))}
-                </div>
-              </section>
-            </>
-          ) : (
-            <>
-              {splitRulesIncomplete && <div className="alert">Update split rules for every confirmed member before generating these bills.</div>}
-              <div className="form-grid">
-                <label>Monthly rent (₹)
-                  <input value={money(flat.monthlyRent)} readOnly />
-                </label>
-                <label>Water charge (₹, optional)
-                  <input type="number" min="0" step="0.01" value={waterAmount} onChange={(event) => setWaterAmount(event.target.value)} />
-                </label>
-                <label>Maintenance charge (₹, optional)
-                  <input type="number" min="0" step="0.01" value={maintenanceAmount} onChange={(event) => setMaintenanceAmount(event.target.value)} />
-                </label>
-              </div>
-              <section className="billing-preview">
-                <h3>Rent split preview</h3>
-                <p>{memberCount} confirmed permanent member{memberCount === 1 ? "" : "s"}</p>
-                <div className="billing-share-list">
-                  {members.map((member, index) => {
-                    const total = rentShares[index].amount + waterShares[index].amount + maintenanceShares[index].amount;
-                    return (
-                      <span key={member.id}>
-                        {member.fullName}
-                        <strong>
-                          Rent {money(rentShares[index].amount)}
-                          {Number(waterAmount) > 0 ? ` · Water ${money(waterShares[index].amount)}` : ""}
-                          {Number(maintenanceAmount) > 0 ? ` · Maintenance ${money(maintenanceShares[index].amount)}` : ""}
-                          {" · Total "}{money(total)}
-                        </strong>
-                      </span>
-                    );
-                  })}
-                </div>
-                <p className="helper">Optional water and maintenance charges use the utility split when configured, otherwise they are divided equally.</p>
-              </section>
-            </>
-          )}
+          {splitRulesIncomplete && <div className="alert">Configure complete split rules totaling 100% for every confirmed member before creating this invoice.</div>}
+          <div className="form-grid">
+            <label>Previous meter reading (units)
+              <input value={previousReading} readOnly aria-describedby="previous-reading-note" />
+              <small id="previous-reading-note">Loaded from the latest saved reading and verified again by the server.</small>
+            </label>
+            <label>Current meter reading (units)
+              <input type="number" min={previousReading} step="0.01" value={currentReading} onChange={(event) => setCurrentReading(event.target.value)} required />
+            </label>
+            <label>Electricity rate
+              <input value="₹8 per unit" readOnly />
+            </label>
+            <label>Monthly flat rent
+              <input value={money(flat.monthlyRent)} readOnly />
+            </label>
+          </div>
+          <section className="billing-preview">
+            <h3>Monthly invoice preview</h3>
+            <div className="billing-preview-totals">
+              <span>Rent<strong>{money(flat.monthlyRent)}</strong></span>
+              <span>Electricity ({unitsConsumed.toLocaleString("en-IN")} units)<strong>{money(electricityTotal)}</strong></span>
+              <span>Total for flat<strong>{money(Number(flat.monthlyRent) + electricityTotal)}</strong></span>
+            </div>
+            <div className="billing-share-list">
+              {members.map((member, index) => (
+                <span key={member.id}>
+                  {member.fullName}
+                  <strong>Rent {money(rentShares[index].amount)} · Electricity {money(electricityShares[index].amount)} · Total {money(rentShares[index].amount + electricityShares[index].amount)}</strong>
+                </span>
+              ))}
+            </div>
+            <p className="helper">The saved meter reading is used as the previous value. Each monthly invoice can be created only once.</p>
+          </section>
 
-          <button className="primary-button" type="submit" disabled={saving || !memberCount || splitRulesIncomplete || (type === "meter" && currentReading === "")}>
+          <button className="primary-button" type="submit" disabled={saving || !memberCount || splitRulesIncomplete || currentReading === "" || Number(currentReading) < previousReading}>
             {saving && <LoaderCircle className="loading-spinner" size={16} />}
-            {saving ? "Saving..." : type === "meter" ? "Save Reading & Create Bills" : "Generate Monthly Bills"}
+            {saving ? "Creating..." : "Create Monthly Invoice"}
           </button>
         </form>
       </div>

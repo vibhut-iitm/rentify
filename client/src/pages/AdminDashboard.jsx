@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building2, Check, ExternalLink, Home, Printer, Users, Wallet, X } from "lucide-react";
+import { Building2, Check, ExternalLink, Home, Package, Printer, Users, Wallet, X } from "lucide-react";
 import { api, apiUrl } from "../api";
 import { useNavigate } from "react-router-dom";
 
@@ -86,6 +86,9 @@ export default function AdminDashboard() {
         </button>
         <button className="admin-metric-card" type="button" onClick={() => openDetails("pending", "Pending and Overdue Bills")}>
           <Wallet /><span>Bills Pending</span><strong>{summary ? `${summary.totalPendingBills.count.toLocaleString("en-IN")} · ${money(summary.totalPendingBills.amount)}` : "—"}</strong><small>View outstanding bills</small>
+        </button>
+        <button className="admin-metric-card" type="button" onClick={() => navigate("/admin/rentals")}>
+          <Package /><span>Rental Items & Requests</span><strong>{summary ? `${summary.totalRentalItems.toLocaleString("en-IN")} · ${summary.totalRentalRequests.toLocaleString("en-IN")}` : "—"}</strong><small>Print full item and renter history</small>
         </button>
       </section>
       <div className="section-heading admin-kyc-heading">
@@ -247,7 +250,7 @@ export default function AdminDashboard() {
                         <td>{bill.billType}<small>{bill.billingMonth}</small></td>
                         <td>{money(bill.baseAmount)}{bill.lateFeeAccrued > 0 && <small>+ {money(bill.lateFeeAccrued)} late fee</small>}</td>
                         <td><strong>{money(bill.totalAmount)}</strong></td>
-                        <td>{date(detailView.section === "paid" ? bill.paidAt : bill.dueDate)}</td>
+                        <td>{date(detailView.section === "paid" ? bill.paidAt : bill.dueDate)}{detailView.section === "pending" && bill.paymentSubmittedAt && <small>Submitted {new Date(bill.paymentSubmittedAt).toLocaleString("en-IN")}</small>}</td>
                         <td>{bill.receiptRef || "—"}</td>
                       </tr>
                     ))}

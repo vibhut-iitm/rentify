@@ -586,3 +586,160 @@ input, select, textarea, button { max-width: 100%; }
   }
   .split-editor-head, .split-editor-row { grid-template-columns: minmax(0, 1fr) 78px 78px; gap: 4px; }
 }
+
+.app { position: relative; isolation: isolate; min-height: 100vh; background: #fff; }
+.app.has-video-background { background: transparent; }
+.dashboard-video-background { position: fixed; z-index: -1; inset: 0; overflow: hidden; background: #e2e8f0; pointer-events: none; }
+.dashboard-video-background video { width: 100%; height: 100%; object-fit: cover; opacity: .48; }
+.dashboard-video-overlay { position: absolute; inset: 0; background: linear-gradient(135deg, rgba(248,250,252,.82), rgba(241,245,249,.72)); }
+
+.marketplace { background: #fff; }
+.hero { color: #0f172a; border: 1px solid rgba(148,163,184,.32); background: linear-gradient(135deg, rgba(255,255,255,.98), rgba(239,246,255,.94)); box-shadow: 0 18px 48px rgba(15,23,42,.09), inset 0 1px 0 rgba(255,255,255,.9); }
+.hero p { color: #475569; }
+.hero .eyebrow { color: #2563eb; }
+.hero-list-item-link { display: inline-flex; align-items: center; gap: 7px; margin-left: 12px; color: #1d4ed8; font-weight: 750; text-decoration: none; }
+.hero-list-item-link:hover { color: #1e40af; }
+.section-heading > .secondary-button { width: auto; margin: 0; padding: 8px 12px; }
+.category-ribbon a { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; padding: 8px 10px; border-radius: 999px; }
+.category-ribbon a:hover { background: #eff6ff; }
+.category-ribbon button { border-radius: 999px; }
+.category-ribbon button:hover { background: #eff6ff; }
+.location input { min-width: 96px; max-width: 140px; border: 0; outline: 0; padding: 2px 0; background: transparent; color: #fff; font-size: 13px; font-weight: 700; }
+.location input::placeholder { color: #cbd5e1; }
+.rental-item-listing-photo { display: block; width: 100%; height: 150px; object-fit: cover; background: #e2e8f0; }
+
+.listing-card, .category-tile, .listing-detail-card, .listing-join-section, .metric-grid article, .panel, .pay-card, .flat-summary, .property-card,
+.flat-card, .member-card, .tenant-room-card, .join-room-card, .kyc-card, .kyc-request-card,
+.admin-metric-card, .admin-detail-card, .admin-landlord-card, .admin-property-card,
+.rental-form-card, .rental-detail-card, .rental-detail-gallery, .rental-history-card, .admin-rental-record {
+  border: 1px solid rgba(148,163,184,.3);
+  background: rgba(255,255,255,.78);
+  box-shadow: 0 12px 32px rgba(15,23,42,.075), inset 0 1px 0 rgba(255,255,255,.78);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+}
+.listing-card, .property-card, .flat-card, .member-card, .tenant-room-card, .rental-history-card, .admin-rental-record {
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.listing-card-button:hover, .property-card:hover, .flat-card:hover, .member-card:hover, .tenant-room-card:hover,
+.rental-history-card:hover, .admin-rental-record:hover {
+  transform: translateY(-3px);
+  border-color: rgba(59,130,246,.48);
+  box-shadow: 0 18px 38px rgba(15,23,42,.12), inset 0 1px 0 rgba(255,255,255,.9);
+}
+.metric-grid article, .panel, .pay-card, .flat-summary, .join-room-card, .listing-detail-card, .listing-join-section, .kyc-card, .kyc-request-card { background: rgba(255,255,255,.76); }
+.member-card, .tenant-room-card, .admin-detail-card, .rental-form-card, .rental-detail-card, .rental-history-card, .admin-rental-record { border-radius: 16px; }
+.status-pill.unpaid { background: #fef3c7; color: #92400e; }
+.status-pill.overdue { background: #fee2e2; color: #b91c1c; }
+.payment-verification-section { margin: 24px 0; }
+.payment-verification-card { display: grid; align-content: start; gap: 9px; }
+.payment-verification-card p { margin: 0; color: #64748b; overflow-wrap: anywhere; }
+.payment-verification-card .billing-share-list { margin: 4px 0; }
+.verification-total { color: #0f172a; }
+.monthly-invoice-row { align-items: start; padding: 15px 0; }
+.monthly-invoice-details { min-width: 0; display: grid; gap: 4px; }
+.monthly-invoice-details > b { font-size: 15px; }
+.monthly-invoice-details small { color: #64748b; overflow-wrap: anywhere; }
+.tenant-bill-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
+.tenant-bill-actions .receipt-button { margin: 0; }
+
+.rental-form-page, .rental-detail-page, .rental-history-page, .admin-rental-reports { max-width: 1180px; }
+.rental-form-card { max-width: 900px; margin: 22px auto 0; padding: clamp(20px,4vw,36px); }
+.rental-form-card h1, .rental-detail-card h1 { margin: 6px 0 10px; font-size: clamp(28px,4vw,40px); }
+.rental-form-card > p { color: #64748b; }
+.rental-item-form { display: grid; gap: 18px; margin-top: 24px; }
+.rental-item-form label { display: grid; gap: 7px; color: #334155; font-size: 13px; font-weight: 700; }
+.rental-item-form input, .rental-item-form select, .rental-item-form textarea, .rental-request-form input {
+  min-width: 0; width: 100%; border: 1px solid #cbd5e1; border-radius: 10px; padding: 11px 12px; color: #0f172a; background: rgba(255,255,255,.9);
+}
+.rental-item-form textarea { resize: vertical; }
+.rental-photo-input { padding: 14px; border: 1px dashed #94a3b8; border-radius: 12px; background: rgba(248,250,252,.72); }
+.rental-photo-input > span { display: flex; align-items: center; gap: 8px; }
+.rental-photo-preview { display: grid; grid-template-columns: repeat(auto-fill,minmax(120px,1fr)); gap: 10px; }
+.rental-photo-preview figure { min-width: 0; margin: 0; }
+.rental-photo-preview img { width: 100%; height: 104px; object-fit: cover; border-radius: 9px; }
+.rental-photo-preview figcaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #64748b; font-size: 11px; }
+.rental-detail-page > .back-button, .rental-form-page > .back-button { margin-bottom: 20px; }
+.rental-detail-layout { display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,.95fr); align-items: start; gap: 22px; }
+.rental-detail-gallery { overflow: hidden; border-radius: 18px; }
+.rental-detail-photo { display: block; width: 100%; height: min(64vh,560px); object-fit: cover; }
+.rental-photo-empty { display: grid; place-items: center; min-height: 300px; color: #64748b; background: #f1f5f9; }
+.rental-gallery-controls { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; }
+.rental-gallery-controls .secondary-button { width: 44px; margin: 0; }
+.rental-detail-card { padding: clamp(20px,3vw,32px); }
+.rental-detail-card > p { color: #475569; line-height: 1.65; }
+.rental-location, .rental-owner { display: flex; align-items: center; gap: 7px; color: #475569; }
+.rental-detail-price { margin: 16px 0; color: #0f172a !important; font-size: 25px; font-weight: 800; }
+.rental-detail-price small { color: #64748b; font-size: 14px; font-weight: 600; }
+.rental-owner { padding: 12px 0; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+.rental-terms { margin: 16px 0; padding: 14px; border-radius: 12px; background: rgba(248,250,252,.76); }
+.rental-terms h2, .rental-request-form h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 17px; }
+.rental-terms p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #475569; }
+.rental-request-form { display: grid; gap: 12px; margin-top: 20px; }
+.rental-request-form .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.rental-estimate { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border-radius: 10px; background: #eff6ff; }
+.rental-estimate strong { font-size: 18px; }
+.rental-history-page .report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rental-history-page .report-actions .primary-button, .rental-history-page .report-actions .secondary-button { width: auto; margin: 0; }
+.rental-history-list { display: grid; gap: 14px; }
+.rental-history-card { padding: 18px; }
+.rental-history-card-heading, .admin-rental-record > header { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.rental-history-card-heading img, .admin-rental-record > header img { width: 86px; height: 72px; border-radius: 10px; object-fit: cover; }
+.rental-history-card-heading > div, .admin-rental-record > header > div { min-width: 0; flex: 1; }
+.rental-history-card h3, .admin-rental-record h2 { margin: 4px 0; overflow-wrap: anywhere; }
+.rental-history-card p { color: #475569; overflow-wrap: anywhere; }
+.rental-history-card h4 { margin: 18px 0 8px; }
+.rental-request-history-row, .admin-rental-request { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #e2e8f0; }
+.rental-request-history-row > div:first-child, .admin-rental-request > div:first-child { display: grid; gap: 4px; min-width: 200px; flex: 1; }
+.rental-request-history-row span, .admin-rental-request span { overflow-wrap: anywhere; }
+.rental-request-history-row small, .admin-rental-request small { color: #64748b; overflow-wrap: anywhere; }
+.rental-request-history-row .member-actions { width: auto; }
+.rental-request-history-row .secondary-button { width: auto; margin: 0; padding: 8px 12px; }
+.admin-rental-reports .dashboard-heading > div { display: grid; gap: 5px; }
+.admin-rental-reports .dashboard-heading h1 { margin: 0; }
+.admin-rental-reports .print-report-button { width: auto; margin: 0; padding: 8px 12px; }
+.admin-rental-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin: 18px 0; }
+.admin-rental-summary > span { display: grid; gap: 5px; padding: 14px; border: 1px solid rgba(148,163,184,.3); border-radius: 12px; background: rgba(255,255,255,.76); }
+.admin-rental-summary small { color: #64748b; }
+.admin-rental-summary strong { font-size: 20px; }
+.admin-rental-records { display: grid; gap: 16px; }
+.admin-rental-record { padding: 18px; }
+.admin-rental-record > header > span { margin-left: auto; }
+.admin-rental-photos { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+.admin-rental-photos img { width: 110px; height: 82px; object-fit: cover; border-radius: 8px; }
+.admin-rental-record h3 { margin: 18px 0 8px; }
+.admin-rental-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin: 14px 0; }
+.admin-rental-facts > div { min-width: 0; padding: 10px; border-radius: 9px; background: rgba(248,250,252,.76); }
+.admin-rental-facts dt { color: #64748b; font-size: 12px; }
+.admin-rental-facts dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.admin-rental-wide { grid-column: 1 / -1; }
+
+@media (max-width: 760px) {
+  .rental-detail-layout { grid-template-columns: 1fr; }
+  .rental-detail-photo { height: min(55vh,420px); }
+  .rental-request-form .form-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .hero-list-item-link { margin: 12px 0 0; }
+  .monthly-invoice-row { grid-template-columns: minmax(0,1fr) auto; }
+  .tenant-bill-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .rental-history-page .report-actions { width: 100%; }
+  .rental-history-page .report-actions > * { flex: 1; }
+  .rental-history-card-heading, .admin-rental-record > header { align-items: flex-start; flex-wrap: wrap; }
+  .rental-history-card-heading > div, .admin-rental-record > header > div { flex-basis: calc(100% - 104px); }
+  .admin-rental-record > header > .status-pill { margin-left: 0; }
+  .admin-rental-summary { grid-template-columns: 1fr; }
+  .admin-rental-facts { grid-template-columns: 1fr; }
+  .admin-rental-wide { grid-column: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-video-background { display: none; }
+}
+@media print {
+  .navbar, .category-ribbon, .dashboard-video-background, .no-print, .print-report-button, .back-button,
+  .report-actions, .dashboard-heading .primary-button { display: none !important; }
+  .app, .marketplace { background: white !important; }
+  .dashboard { max-width: none; padding: 0; }
+  .rental-history-card, .admin-rental-record, .admin-rental-request { break-inside: avoid; box-shadow: none; }
+  .rental-history-page .print-report-section, .admin-rental-reports .print-report-section { display: block; }
+}

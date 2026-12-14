@@ -8,6 +8,8 @@ import FlatSplitEditor from "../components/FlatSplitEditor";
 export default function LandlordDashboard() {
   const [summary, setSummary] = useState(null);
   const [properties, setProperties] = useState([]);
+  const [paymentVerifications, setPaymentVerifications] = useState([]);
+  const [processingVerification, setProcessingVerification] = useState(null);
   const [selectedProperty, setSelectedProperty] = useState(null);
   const [selectedFlat, setSelectedFlat] = useState(null);
   const [flatDetails, setFlatDetails] = useState(null);
@@ -22,12 +24,14 @@ export default function LandlordDashboard() {
 
   async function load() {
     try {
-      const [summaryResponse, roomsResponse] = await Promise.all([
+      const [summaryResponse, roomsResponse, verificationResponse] = await Promise.all([
         api("/landlord/dashboard-summary"),
-        api("/landlord/rooms")
+        api("/landlord/rooms"),
+        api("/landlord/payment-verifications")
       ]);
       setSummary(summaryResponse);
       setProperties(roomsResponse.properties);
+      setPaymentVerifications(verificationResponse.invoices);
       if (selectedProperty) {
         setSelectedProperty(roomsResponse.properties.find((property) => property.id === selectedProperty.id) || null);
       }
@@ -106,6 +110,24 @@ export default function LandlordDashboard() {
     await Promise.all([load(), selectedFlat ? openFlat(selectedFlat) : Promise.resolve()]);
   }
 
+  async function decidePayment(invoice, action) {
+    if (action === "REJECT" && !window.confirm("Reject this submitted invoice? No real funds were moved, and the tenant can submit again.")) return;
+    setError("");
+    setProcessingVerification(invoice.key);
+    try {
+      const result = await api(`/landlord/payment-verifications/${invoice.bills[0].id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action })
+      });
+      setBillingMessage(result.message);
+      await load();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setProcessingVerification(null);
+    }
+  }
+
   return (
     <main className="dashboard hierarchy-dashboard">
       <div className="dashboard-heading">
@@ -122,6 +144,37 @@ export default function LandlordDashboard() {
         <article><Wallet /><span>Bills Pending</span><strong>{summary?.totalPendingBills.count || 0} · ₹{(summary?.totalPendingBills.amount || 0).toLocaleString("en-IN")}</strong></article>
       </div>
 
+      <section className="member-section payment-verification-section">
+        <div className="section-heading">
+          <div><span className="eyebrow">Payment review</span><h2>Payments awaiting verification</h2></div>
+          <span className="count-pill">{paymentVerifications.length}</span>
+        </div>
+        <div className="member-grid">
+          {paymentVerifications.map((invoice) => (
+            <article className="member-card payment-verification-card" key={invoice.key}>
+              <span className="status-pill unpaid">Awaiting verification</span>
+              <h3>{invoice.member.fullName} · {invoice.flatName}</h3>
+              <p>{invoice.propertyName} · {invoice.city} · {invoice.billingMonth}</p>
+              <p>{invoice.member.email} · {invoice.member.phone}</p>
+              <div className="billing-share-list">
+                {invoice.bills.map((bill) => (
+                  <span key={bill.id}>{bill.billType}<strong>₹{bill.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong></span>
+                ))}
+              </div>
+              <strong className="verification-total">Invoice total ₹{invoice.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+              <small>Submitted {new Date(invoice.submittedAt).toLocaleString("en-IN")}</small>
+              <div className="member-actions">
+                <button className="approve-button" type="button" disabled={processingVerification !== null} onClick={() => decidePayment(invoice, "APPROVE")}>
+                  {processingVerification === invoice.key ? "Saving..." : "Verify payment"}
+                </button>
+                <button className="reject-button" type="button" disabled={processingVerification !== null} onClick={() => decidePayment(invoice, "REJECT")}>Reject</button>
+              </div>
+            </article>
+          ))}
+          {!paymentVerifications.length && <p className="empty-state">No payments are waiting for verification.</p>}
+        </div>
+      </section>
+
       {flatDetails ? (
         <section className="drill-panel">
           <button className="back-button" type="button" onClick={() => { setFlatDetails(null); setSelectedFlat(null); }}><ArrowLeft size={16} /> Back to flats</button>
@@ -131,8 +184,7 @@ export default function LandlordDashboard() {
               <div className="flat-billing-actions">
               <button className="secondary-button" type="button" onClick={() => { setFlatToEdit(flatDetails.flat); setModalOpen(true); }}>Edit Flat</button>
               <button className="secondary-button" type="button" onClick={() => setSplitEditorOpen(true)}>Configure Split Rules</button>
-                <button className="secondary-button" type="button" onClick={() => setBillingModal("meter")}>Enter Meter Reading</button>
-                <button className="primary-button" type="button" onClick={() => setBillingModal("bills")}>Generate Monthly Bills</button>
+                <button className="primary-button" type="button" onClick={() => setBillingModal(true)}>Create Monthly Invoice</button>
               </div>
             </div>
             <div className="flat-facts">
@@ -251,7 +303,6 @@ export default function LandlordDashboard() {
       {flatDetails && (
         <FlatBillingModal
           open={Boolean(billingModal)}
-          type={billingModal}
           flat={flatDetails.flat}
           members={flatDetails.confirmedMembers}
           onClose={() => setBillingModal(null)}

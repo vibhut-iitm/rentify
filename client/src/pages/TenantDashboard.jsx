@@ -1,6 +1,26 @@
 import { useEffect, useState } from "react";
-import { Building2, CheckCircle2, CreditCard, LoaderCircle, Send, ShieldCheck } from "lucide-react";
+import { Building2, CheckCircle2, CreditCard, Download, FileText, LoaderCircle, Send, ShieldCheck } from "lucide-react";
 import { api, downloadFile } from "../api";
+
+function groupBillsByMonth(bills) {
+  const grouped = new Map();
+  for (const bill of bills) {
+    if (!grouped.has(bill.month)) grouped.set(bill.month, []);
+    grouped.get(bill.month).push(bill);
+  }
+  return [...grouped.entries()].map(([month, monthBills]) => ({
+    month,
+    bills: monthBills,
+    total: monthBills.reduce((sum, bill) => sum + bill.amount, 0),
+    status: monthBills.every((bill) => bill.status === "PAID")
+      ? "PAID"
+      : monthBills.some((bill) => bill.status === "AWAITING_VERIFICATION")
+        ? "AWAITING_VERIFICATION"
+        : monthBills.some((bill) => bill.status === "OVERDUE")
+          ? "OVERDUE"
+          : "PENDING"
+  }));
+}
 
 export default function TenantDashboard({ user, onKycSubmitted }) {
   if (user?.kycStatus !== "VERIFIED") {
@@ -111,22 +131,24 @@ function TenantRooms() {
   }
 
   async function payBill(room, bill) {
-    const amount = Number(bill.amount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    if (!window.confirm(`Pay ₹${amount} for ${bill.billType} (${bill.month})?`)) return;
+    const amount = Number(bill.total).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (!window.confirm(`Submit the simulated monthly payment of ₹${amount} for ${bill.month}? The landlord must verify it.`)) return;
     setError("");
     setMessage("");
-    setPayingBillId(bill.id);
+    setPayingBillId(bill.bills[0].id);
     try {
-      const result = await api(`/tenant/bills/${bill.id}/pay`, { method: "POST", body: JSON.stringify({}) });
+      const result = await api(`/tenant/bills/${bill.bills[0].id}/pay`, { method: "POST", body: JSON.stringify({}) });
+      const updatedBills = new Map(result.bills.map((updatedBill) => [updatedBill.id, updatedBill]));
       setRooms((current) => current.map((item) => item.membershipId !== room.membershipId ? item : {
         ...item,
-        bills: item.bills.map((currentBill) => currentBill.id !== bill.id ? currentBill : {
+        bills: item.bills.map((currentBill) => !updatedBills.has(currentBill.id) ? currentBill : {
           ...currentBill,
-          ...result.bill,
-          month: result.bill.billingMonth
+          ...updatedBills.get(currentBill.id),
+          month: bill.month,
+          amount: updatedBills.get(currentBill.id).totalAmount
         })
       }));
-      setMessage(`Payment recorded. Receipt reference: ${result.receiptRef}`);
+      setMessage(result.message);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -138,6 +160,15 @@ function TenantRooms() {
     setError("");
     try {
       await downloadFile(`/bills/${bill.id}/receipt.pdf`, `Rentify-Receipt-${bill.receiptRef}.pdf`);
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  async function downloadInvoice(bill) {
+    setError("");
+    try {
+      await downloadFile(`/bills/${bill.bills[0].id}/invoice.pdf`, `Rentify-Invoice-${bill.month}.pdf`);
     } catch (requestError) {
       setError(requestError.message);
     }
@@ -170,37 +201,46 @@ function TenantRooms() {
 
             {room.status === "APPROVED" && room.isPermanent ? (
               <div className="tenant-bills">
-                <h3>Assigned Bills</h3>
-                {room.bills.map((bill) => (
-                  <div className="tenant-bill-row" key={bill.id}>
-                    <span>
-                      <b>{bill.billType}</b>
-                      <small>{bill.month}{bill.dueDate ? ` · Due ${new Date(bill.dueDate).toLocaleDateString("en-IN")}` : ""}</small>
-                      {bill.lateFeeAccrued > 0 && <small>₹{bill.baseAmount.toLocaleString("en-IN")} + ₹{bill.lateFeeAccrued.toLocaleString("en-IN")} late fee</small>}
-                      {bill.receiptRef && <small>Receipt: {bill.receiptRef}</small>}
-                      {bill.paidAt && <small>Paid {new Date(bill.paidAt).toLocaleString("en-IN")}</small>}
-                    </span>
-                    <strong>₹{bill.amount.toLocaleString("en-IN")}</strong>
-                    {bill.status === "PAID" ? (
-                      <div className="tenant-bill-actions">
-                        <span className="status-pill paid"><CheckCircle2 size={14} /> PAID</span>
-                        <button className="receipt-button" type="button" onClick={() => downloadReceipt(bill)}>Download Receipt (PDF)</button>
-                      </div>
-                    ) : bill.status === "PENDING" || bill.status === "OVERDUE" ? (
-                      <button
-                        className="pay-small"
-                        type="button"
-                        disabled={payingBillId !== null}
-                        onClick={() => payBill(room, bill)}
-                      >
-                        {payingBillId === bill.id ? <LoaderCircle className="loading-spinner" size={14} /> : <CreditCard size={14} />}
-                        {payingBillId === bill.id ? "Paying..." : "Pay"}
-                      </button>
-                    ) : (
-                      <span className={`status-pill ${bill.status === "OVERDUE" ? "overdue" : "unpaid"}`}>{bill.status}</span>
-                    )}
+                <h3>Monthly invoices</h3>
+                {groupBillsByMonth(room.bills).map((invoice) => {
+                  const submittedAt = invoice.bills.find((bill) => bill.paymentSubmittedAt)?.paymentSubmittedAt;
+                  const dueDate = invoice.bills[0]?.dueDate;
+                  return (
+                  <div className="tenant-bill-row monthly-invoice-row" key={invoice.month}>
+                    <div className="monthly-invoice-details">
+                      <b>{invoice.month} invoice</b>
+                      {dueDate && <small>Due {new Date(dueDate).toLocaleDateString("en-IN")}</small>}
+                      {invoice.bills.map((bill) => (
+                        <small key={bill.id}>{bill.billType}: ₹{bill.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}{bill.lateFeeAccrued > 0 ? ` (includes ₹${bill.lateFeeAccrued.toLocaleString("en-IN")} late fee)` : ""}</small>
+                      ))}
+                      {submittedAt && invoice.status === "AWAITING_VERIFICATION" && <small>Submitted {new Date(submittedAt).toLocaleString("en-IN")}</small>}
+                      {invoice.bills[0]?.receiptRef && <small>Receipt: {invoice.bills[0].receiptRef}</small>}
+                      {invoice.status === "PAID" && invoice.bills[0]?.paidAt && <small>Verified {new Date(invoice.bills[0].paidAt).toLocaleString("en-IN")}</small>}
+                    </div>
+                    <strong>₹{invoice.total.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+                    <div className="tenant-bill-actions">
+                      <span className={`status-pill ${invoice.status === "PAID" ? "paid" : invoice.status === "OVERDUE" ? "overdue" : "unpaid"}`}>
+                        {invoice.status === "PAID" && <CheckCircle2 size={14} />}
+                        {invoice.status === "AWAITING_VERIFICATION" ? "AWAITING VERIFICATION" : invoice.status}
+                      </span>
+                      <button className="receipt-button" type="button" onClick={() => downloadInvoice(invoice)}><FileText size={14} /> Invoice</button>
+                      {invoice.status === "PAID" ? (
+                        <button className="receipt-button" type="button" onClick={() => downloadReceipt(invoice.bills[0])}><Download size={14} /> Receipt</button>
+                      ) : invoice.status === "PENDING" || invoice.status === "OVERDUE" ? (
+                        <button
+                          className="pay-small"
+                          type="button"
+                          disabled={payingBillId !== null}
+                          onClick={() => payBill(room, invoice)}
+                        >
+                          {payingBillId === invoice.bills[0].id ? <LoaderCircle className="loading-spinner" size={14} /> : <CreditCard size={14} />}
+                          {payingBillId === invoice.bills[0].id ? "Submitting..." : "Pay & submit"}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
-                ))}
+                  );
+                })}
                 {!room.bills.length && <p className="empty-state">No bills assigned.</p>}
               </div>
             ) : room.status === "PENDING" ? (

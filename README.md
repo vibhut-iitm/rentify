@@ -72,6 +72,20 @@ Flat creation prevents repeated form submissions and rejects a duplicate flat na
 
 Platform, landlord, and property member totals count distinct user IDs; if one account is associated with multiple flats, it appears once in aggregate member counts and under each relevant flat in details.
 
+## Monthly invoices and item rentals
+
+Landlords create one monthly flat invoice with rent and electricity. The previous meter value is loaded from the latest saved reading, current readings cannot be lower, and electricity is calculated at ₹8 per unit. Members submit a simulated payment for the month; it is not marked paid or receipted until the landlord verifies it. The invoice PDF includes member, property, charge, due-date, and meter details; the verified receipt is separate.
+
+Members and landlords can list non-flat items with 1–5 JPG, PNG, or WebP photos (maximum 2 MB per photo), a location, owner terms, and a per-day, per-week, or per-month price. Photos are stored in PostgreSQL; listing responses contain image URLs rather than photo bytes. Rental requests reserve non-overlapping dates and record a simulated payment submission before owner approval. No real payment is processed, and rejected requests do not move funds. Owners and renters can review and print their histories; admins can print all item and request records from **Rental Reports**.
+
+Before deploying a release that includes schema changes, apply committed migrations to the intended PostgreSQL database:
+
+```powershell
+npm run db:deploy
+```
+
+Configure this command as a pre-deploy/release step or run it once before the new application version starts. Do not use `db:push` against production.
+
 ## Validation
 
 The server integration tests expect the demo marketplace listing. To run them, use a disposable database only: `npm run db:seed` clears existing Rentify records before adding the demo data.

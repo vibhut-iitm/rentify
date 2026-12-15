@@ -3,7 +3,6 @@ import { ArrowRight, BadgeCheck, Building2, MapPin, Package } from "lucide-react
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 
-const cityOptions = ["India", "Prayagraj", "Lucknow", "Varanasi", "Kanpur", "Noida", "Delhi"];
 const furnishingOptions = ["Unfurnished", "Semi-Furnished", "Fully Furnished"];
 const categories = [
   { title: "All", filters: {} },
@@ -17,12 +16,26 @@ const categories = [
 export default function MarketplaceHome({ user }) {
   const [listings, setListings] = useState([]);
   const [items, setItems] = useState([]);
+  const [cities, setCities] = useState([]);
+  const [cityError, setCityError] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const query = searchParams.toString();
   const listingType = searchParams.get("type") || "all";
+
+  useEffect(() => {
+    let active = true;
+    api("/marketplace/cities")
+      .then(({ cities: availableCities }) => {
+        if (active) setCities(availableCities);
+      })
+      .catch((requestError) => {
+        if (active) setCityError(requestError.message);
+      });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -38,16 +51,26 @@ export default function MarketplaceHome({ user }) {
         if (search) itemParams.set("search", search);
         if (itemCategory) itemParams.set("category", itemCategory);
         const itemQuery = itemParams.toString();
-        const [flatResult, itemResult] = await Promise.all([
+        const [flatResult, itemResult] = await Promise.allSettled([
           listingType !== "items" ? api(`/marketplace/listings${query ? `?${query}` : ""}`) : Promise.resolve({ listings: [] }),
           listingType !== "flats" ? api(`/marketplace/rental-items${itemQuery ? `?${itemQuery}` : ""}`) : Promise.resolve({ items: [] })
         ]);
         if (active) {
-          setListings(flatResult.listings);
-          setItems(itemResult.items);
+          const errors = [];
+          if (flatResult.status === "fulfilled") {
+            setListings(flatResult.value.listings);
+          } else {
+            setListings([]);
+            errors.push(`Flats and rooms could not be loaded: ${flatResult.reason.message}`);
+          }
+          if (itemResult.status === "fulfilled") {
+            setItems(itemResult.value.items);
+          } else {
+            setItems([]);
+            errors.push(`Other rental items could not be loaded: ${itemResult.reason.message}`);
+          }
+          setError(errors.join(" "));
         }
-      } catch (requestError) {
-        if (active) setError(requestError.message);
       } finally {
         if (active) setLoading(false);
       }
@@ -77,6 +100,13 @@ export default function MarketplaceHome({ user }) {
   }
 
   const itemCategories = [...new Set(items.map((item) => item.category))].sort();
+  const selectedCity = searchParams.get("city") || "";
+  const cityOptions = [...new Set([
+    ...cities,
+    ...listings.map((listing) => listing.city),
+    ...items.map((item) => item.city),
+    selectedCity
+  ].filter(Boolean))].sort((left, right) => left.localeCompare(right));
   const resultCount = listings.length + items.length;
 
   return (
@@ -102,9 +132,12 @@ export default function MarketplaceHome({ user }) {
           <button type="button" onClick={() => setSearchParams({}, { replace: true })}>Clear Filters</button>
         </div>
         <div className="marketplace-filters">
-          <label>City
-            <input list="marketplace-cities" placeholder="All India" value={searchParams.get("city") || ""} onChange={(event) => updateFilter("city", event.target.value)} />
-            <datalist id="marketplace-cities">{cityOptions.map((city) => <option key={city} value={city} />)}</datalist>
+          <label className="city-filter">Location
+            <select aria-label="Filter by city" value={selectedCity} onChange={(event) => updateFilter("city", event.target.value)}>
+              <option value="">All India</option>
+              {cityOptions.map((city) => <option key={city} value={city}>{city}</option>)}
+            </select>
+            {cityError && <small className="city-filter-error">City list unavailable: {cityError}</small>}
           </label>
           <label>Rental type
             <select value={listingType} onChange={(event) => updateFilter("type", event.target.value === "all" ? "" : event.target.value)}>
@@ -177,7 +210,13 @@ export default function MarketplaceHome({ user }) {
               </div>
             </button>
           ))}
-          {!loading && !resultCount && <p className="empty-state">No rentals match these filters. Try another location or search.</p>}
+          {!loading && !resultCount && !error && (
+            <div className="empty-state location-empty-state" role="status">
+              <p>{selectedCity ? `No active rentals are available in ${selectedCity}.` : "No rentals match these filters."}</p>
+              {selectedCity && <button className="secondary-button" type="button" onClick={() => updateFilter("city", "")}>Show all India</button>}
+              {!selectedCity && <p>Try another location or search.</p>}
+            </div>
+          )}
         </div>
       </section>
     </main>

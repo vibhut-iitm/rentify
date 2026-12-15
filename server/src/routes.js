@@ -721,6 +721,27 @@ function publicFlatCard(flat) {
   };
 }
 
+router.get("/marketplace/cities", asyncRoute(async (_req, res) => {
+  const [flatListings, rentalItems] = await Promise.all([
+    prisma.listing.findMany({
+      where: {
+        isPublicListed: true,
+        subRooms: { some: { isPublishedToMarketplace: true } }
+      },
+      select: { city: true },
+      distinct: ["city"]
+    }),
+    prisma.rentalItem.findMany({
+      where: { isActive: true },
+      select: { city: true },
+      distinct: ["city"]
+    })
+  ]);
+  const cities = [...new Set([...flatListings, ...rentalItems].map(({ city }) => city.trim()).filter(Boolean))]
+    .sort((left, right) => left.localeCompare(right));
+  res.json({ cities });
+}));
+
 router.get("/marketplace/listings", async (req, res) => {
   const search = String(req.query.search || "").trim();
   const city = String(req.query.city || req.query.location || "").trim();

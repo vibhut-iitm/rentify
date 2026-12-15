@@ -743,3 +743,195 @@ input, select, textarea, button { max-width: 100%; }
   .rental-history-card, .admin-rental-record, .admin-rental-request { break-inside: avoid; box-shadow: none; }
   .rental-history-page .print-report-section, .admin-rental-reports .print-report-section { display: block; }
 }
+
+:root {
+  color-scheme: dark;
+  color: #f8fafc;
+  background: #0b1120;
+  --glass-bg: rgba(15, 23, 42, .55);
+  --glass-bg-soft: rgba(255, 255, 255, .08);
+  --glass-border: rgba(255, 255, 255, .18);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, .37), inset 0 1px 0 rgba(255, 255, 255, .15);
+  --text-primary: #fff;
+  --text-secondary: #e2e8f0;
+}
+
+html, body { min-height: 100%; background: #0b1120; color: var(--text-primary); }
+.app { min-height: 100vh; background: #0b1120; color: var(--text-primary); }
+.app.has-video-background { background: #0b1120; }
+.dashboard-video-background { width: 100vw; height: 100vh; height: 100dvh; z-index: -1; background: #0b1120; }
+.dashboard-video-background video { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 1; }
+.dashboard-video-overlay { background: rgba(0, 0, 0, .35); }
+
+.navbar, .category-ribbon, .workspace, .search, .hero, .listing-card, .category-tile,
+.listing-detail-card, .listing-join-section, .metric-grid article, .panel, .pay-card,
+.flat-summary, .property-card, .flat-card, .member-card, .tenant-room-card,
+.join-room-card, .kyc-card, .kyc-request-card, .admin-metric-card, .admin-detail-card,
+.admin-tenant-membership, .admin-landlord-toolbar, .admin-landlord-card, .admin-property-card,
+.rental-form-card, .rental-detail-card, .rental-detail-gallery, .rental-history-card,
+.admin-rental-record, .admin-rental-summary > span, .modal-panel, .ledger-table,
+.split-modal, .billing-preview, .room-code-row, .room-code-box, .flat-badges span,
+.pay-grid div, .rental-terms, .rental-estimate, .admin-rental-facts > div {
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--text-primary);
+}
+
+.navbar { background: rgba(15, 23, 42, .72); }
+.category-ribbon { background: rgba(15, 23, 42, .62); }
+.workspace { background: rgba(15, 23, 42, .72); }
+.search { background: rgba(255, 255, 255, .08); }
+.search select { background: rgba(255, 255, 255, .12); color: #fff; border-color: var(--glass-border); }
+.search input { background: transparent; color: #fff; }
+.search button { background: rgba(59, 130, 246, .88); color: #fff; }
+.category-ribbon button { color: #e2e8f0; }
+.category-ribbon button:hover, .category-ribbon a:hover { background: rgba(255, 255, 255, .14); color: #fff; }
+.category-ribbon a { background: rgba(37, 99, 235, .76); }
+.workspace a { color: #cbd5e1; }
+.workspace a:hover { background: rgba(255, 255, 255, .14); color: #fff; }
+
+.marketplace { color: var(--text-primary); background: transparent; }
+.hero { color: #fff; background: rgba(15, 23, 42, .55); }
+.hero h1, .hero .eyebrow { color: #fff; text-shadow: 0 2px 16px rgba(0, 0, 0, .5); }
+.hero p { color: #e2e8f0; }
+.hero-visual { border-color: var(--glass-border); background: rgba(255, 255, 255, .08); }
+.hero-visual::after { background: linear-gradient(0deg, rgba(2, 6, 23, .72), rgba(2, 6, 23, .08) 78%); }
+.section-heading h2, .dashboard-heading h1, .dashboard h2, .dashboard h3,
+.listing-body h3, .listing-detail-card h1, .listing-detail-card h2,
+.rental-detail-card h1, .rental-history-card h3, .admin-rental-record h2 { color: #fff; }
+.section-heading p, .listing-body p, .listing-detail-card p, .dashboard p,
+.dashboard small, .dashboard label, .listing-detail-facts small,
+.admin-detail-facts small, .admin-property-facts small,
+.rental-detail-card > p, .rental-location, .rental-owner,
+.rental-history-card p, .rental-request-history-row small,
+.admin-rental-request small, .admin-rental-summary small { color: #cbd5e1; }
+.eyebrow, .hero .eyebrow { color: #bfdbfe; }
+.listing-image, .rental-photo-empty { background: rgba(255, 255, 255, .08); color: #cbd5e1; }
+.listing-meta { color: #86efac; }
+.listing-body b, .listing-body b small { color: #fff; }
+.listing-card-cta { color: #bfdbfe; }
+.listing-card-button:hover, .property-card:hover, .flat-card:hover, .member-card:hover,
+.tenant-room-card:hover, .rental-history-card:hover, .admin-rental-record:hover,
+.admin-metric-card:hover, .admin-metric-card:focus-visible {
+  border-color: rgba(191, 219, 254, .55);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .42), inset 0 1px 0 rgba(255, 255, 255, .22);
+}
+
+.marketplace-filters label, .flat-selector, .admin-landlord-toolbar label > span,
+.rental-item-form label, .rental-request-form label { color: #e2e8f0; }
+.marketplace-filters select, .marketplace-filters input, .flat-selector select,
+.admin-landlord-toolbar input, .admin-landlord-toolbar select,
+.rental-item-form input, .rental-item-form select, .rental-item-form textarea,
+.rental-request-form input, .listing-join-section input, .meter-control input,
+.allocator input, .split-editor-row input, .billing-form input,
+.room-form input, .room-form select, .room-form textarea,
+.kyc-form input, .kyc-form select {
+  border-color: rgba(255, 255, 255, .24);
+  background: rgba(255, 255, 255, .08);
+  color: #f8fafc;
+}
+.app input::placeholder, .app textarea::placeholder { color: #cbd5e1; opacity: .8; }
+.app select option { background: #fff; color: #0f172a; }
+.app :is(input, select, textarea):focus-visible {
+  outline: 2px solid rgba(147, 197, 253, .8);
+  outline-offset: 2px;
+}
+.city-filter-error { color: #fecaca !important; font-size: 11px; }
+.location-empty-state { display: grid; justify-items: center; gap: 8px; padding: 26px; }
+.location-empty-state p { margin: 0; color: #e2e8f0; text-align: center; }
+.location-empty-state .secondary-button { width: auto; margin: 0; }
+
+.dashboard { color: var(--text-primary); }
+.dashboard-heading h1 { color: #fff; text-shadow: 0 2px 16px rgba(0, 0, 0, .48); }
+.dashboard .eyebrow { color: #bfdbfe; }
+.metric-grid article span, .admin-metric-card span, .admin-metric-card small,
+.panel p, .pay-grid span, .payment-verification-card p,
+.payment-verification-card small, .monthly-invoice-details small,
+.flat-facts small, .admin-detail-card > p, .admin-landlord-header p,
+.admin-landlord-header small, .admin-property-description,
+.admin-tenant-membership > p, .admin-bill-table td small { color: #cbd5e1; }
+.metric-grid article strong, .admin-metric-card strong, .verification-total,
+.total-row strong, .pay-grid strong, .monthly-invoice-details > b,
+.admin-property-facts b, .admin-detail-facts b { color: #fff; }
+.admin-metric-card, .admin-detail-card, .admin-property-card,
+.admin-tenant-membership, .admin-rental-summary > span { background: var(--glass-bg); }
+.flat-card, .property-card, .member-card, .tenant-room-card,
+.admin-landlord-card, .admin-property-card, .rental-history-card, .admin-rental-record {
+  color: #f8fafc;
+}
+.listing-detail-facts, .admin-flat-details, .admin-detail-facts,
+.request-row, .monthly-invoice-row, .rental-request-history-row,
+.admin-rental-request, .admin-flat-details { border-color: rgba(255, 255, 255, .16); }
+.listing-detail-icon, .pay-grid div, .admin-detail-facts > span,
+.admin-property-facts > span, .admin-rental-facts > div,
+.admin-rental-summary > span, .kyc-request-card dl div, .rental-photo-input {
+  background: rgba(255, 255, 255, .07);
+}
+.rental-photo-preview figcaption, .admin-landlords-intro { color: #cbd5e1; }
+.listing-join-section, .room-code-row, .room-code-box, .billing-preview,
+.rental-terms, .rental-estimate { background: rgba(255, 255, 255, .07); }
+.rental-terms p, .rental-estimate, .rental-estimate strong { color: #e2e8f0; }
+.admin-bill-table th, .admin-bill-table td, .ledger-table th, .ledger-table td {
+  border-color: rgba(255, 255, 255, .16);
+  color: #e2e8f0;
+}
+.admin-bill-table th, .ledger-table th { color: #cbd5e1; }
+.admin-bill-table td small { color: #cbd5e1; }
+.modal-backdrop { background: rgba(2, 6, 23, .78); }
+.modal-panel { background: rgba(15, 23, 42, .88); }
+.status-pill.paid { background: rgba(16, 185, 129, .2); color: #a7f3d0; }
+.status-pill.unpaid, .status-pill.overdue { background: rgba(239, 68, 68, .2); color: #fecaca; }
+.status-pill:not(.paid):not(.unpaid):not(.overdue) { border: 1px solid rgba(255, 255, 255, .18); }
+.alert { border: 1px solid rgba(248, 113, 113, .4); background: rgba(127, 29, 29, .45); color: #fee2e2; }
+.approval-message { background: rgba(245, 158, 11, .16); color: #fde68a; }
+.approval-message.rejected { background: rgba(239, 68, 68, .16); color: #fecaca; }
+.kyc-pending { background: rgba(245, 158, 11, .14); color: #fde68a; }
+.late-fee-badge { background: rgba(249, 115, 22, .18); color: #fed7aa; }
+.admin-flat-delete, .reject-button { border-color: rgba(248, 113, 113, .42); background: rgba(127, 29, 29, .28); color: #fecaca; }
+.admin-flat-delete:hover:not(:disabled), .admin-flat-delete:focus-visible,
+.reject-button:hover { background: rgba(127, 29, 29, .5); color: #fff; }
+.receipt-button { border-color: rgba(147, 197, 253, .38); background: rgba(37, 99, 235, .18); color: #bfdbfe; }
+.secondary-button { border-color: rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .08); color: #f8fafc; }
+.secondary-button:hover { border-color: rgba(255, 255, 255, .5); background: rgba(255, 255, 255, .15); color: #fff; }
+.primary-button { box-shadow: 0 8px 22px rgba(37, 99, 235, .25); }
+.empty-state { border: 1px solid var(--glass-border); border-radius: 16px; background: var(--glass-bg); box-shadow: var(--glass-shadow); color: #e2e8f0; }
+.navbar-menu-toggle, .logout-button, .icon-close, .icon-button {
+  border-color: rgba(255, 255, 255, .2);
+  background: rgba(255, 255, 255, .08);
+  color: #f8fafc;
+}
+.navbar-menu-toggle:hover, .logout-button:hover, .icon-close:hover, .icon-button:hover {
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+}
+
+@media (max-width: 760px) {
+  .dashboard-video-background { height: 100vh; height: 100dvh; }
+  .marketplace-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .marketplace-filters { grid-template-columns: minmax(0, 1fr); }
+  .location-empty-state { padding: 20px 14px; }
+}
+@media print {
+  :root, html, body, .app, .marketplace { color-scheme: light; color: #111827 !important; background: #fff !important; }
+  .dashboard, .marketplace, .dashboard h1, .dashboard h2, .dashboard h3,
+  .dashboard p, .dashboard small, .admin-bill-table th, .admin-bill-table td {
+    color: #111827 !important;
+  }
+  .listing-card, .category-tile, .listing-detail-card, .listing-join-section,
+  .metric-grid article, .panel, .pay-card, .flat-summary, .property-card,
+  .flat-card, .member-card, .tenant-room-card, .join-room-card, .kyc-card,
+  .kyc-request-card, .admin-metric-card, .admin-detail-card,
+  .admin-landlord-card, .admin-property-card, .rental-history-card,
+  .admin-rental-record, .modal-panel, .admin-rental-summary > span {
+    border-color: #d1d5db !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    color: #111827 !important;
+    backdrop-filter: none !important;
+  }
+}

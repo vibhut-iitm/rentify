@@ -1,0 +1,157 @@
+RENTIFY PROJECT GUIDE
+====================
+
+OVERVIEW
+--------
+Rentify is a rental marketplace and property-management web application. People
+can find flats and rooms, manage tenant memberships and monthly bills, and list
+or request rentals for other items. The application has separate workspaces for
+tenants, landlords, flat administrators, and platform administrators.
+
+
+TECH STACK
+----------
+Frontend:
+- React 19 for the user interface.
+- Vite for local development and production builds.
+- React Router for page navigation and protected role-specific routes.
+- Custom responsive CSS for the dark glassmorphism interface and dashboard layouts.
+- Tailwind CSS is included in the frontend tooling dependencies.
+- Lucide React for interface icons.
+- Role-specific looping dashboard videos are served from
+  client/public/videos/dashboards/ rather than local drive paths.
+
+Backend:
+- Node.js with Express 4 for the REST API.
+- Prisma ORM for database access and schema migrations.
+- PostgreSQL for application data, including rental item photos.
+- JSON Web Tokens in HTTP-only cookies for authentication sessions.
+- bcryptjs for password hashing.
+- Zod for request validation and Multer for file uploads.
+- PDFKit for printable invoices, receipts, and reports.
+- node-cron for scheduled late-fee processing.
+- Helmet and CORS for standard API security and cross-origin configuration.
+
+Deployment layout:
+- The React frontend can be deployed on Vercel.
+- The Express API can be deployed on Render.
+- PostgreSQL can be hosted by a managed provider such as Supabase.
+- Run committed Prisma migrations against the intended database before
+  deploying backend code that depends on a schema change:
+      npm run db:deploy
+
+
+PAGES AND ROUTES
+----------------
+
+PUBLIC AND SHARED PAGES
+
+1. Marketplace Home - /
+   The public starting page. Visitors can browse flat/room listings and
+   rentable items, search by text, choose All India or a city from active flat
+   and item listings, filter by flat type, and open a listing for more
+   information. Signed-in non-admin users can start listing an item for rent.
+   The shared navigation provides account/workspace links and logout.
+
+2. Flat or Room Details - /listings/:id
+   Shows the selected property and flat/room details, pricing, amenities, and
+   joining instructions. A signed-in tenant can submit a request to join using
+   the room code supplied by the landlord. Tenant KYC verification is required
+   before joining.
+
+3. Item Rental Details - /rental-items/:itemId
+   Shows an item's photos, description, location, owner terms, and rental rate.
+   A signed-in renter can choose rental dates and submit a request. The owner
+   reviews and approves or rejects the request.
+
+4. Sign in / Create Account - /login
+   Provides account sign-in and account creation. After authentication, users
+   are directed to their default workspace.
+
+
+TENANT / MEMBER PAGES
+
+5. Tenant Workspace - /tenant
+   Lets a tenant complete identity/KYC verification, join a flat using a room
+   code, and review their room membership and monthly invoices. Bills show rent
+   and electricity charges, meter readings, due dates, and payment status.
+   Electricity is calculated as (current reading - previous reading) x INR 8.
+   Payments are simulated; a bill is not marked paid until the landlord verifies
+   the submission. Invoices and verified receipts can be printed or downloaded.
+
+6. My Rental History - /my-rentals
+   Shows both sides of item rentals for the signed-in user: items they listed
+   and owner decisions on requests, plus items they requested to rent and their
+   request/payment status. The history supports printing.
+
+7. List an Item - /items/new
+   Lets a signed-in tenant or landlord create an item rental listing with
+   photos, description, city/location, rate, billing period, and owner terms.
+
+
+LANDLORD / PROPERTY PAGES
+
+8. Landlord Dashboard - /landlord
+   Lets landlords manage their properties and flats, review requests to join,
+   see confirmed members, view member payment ledgers, create monthly invoices,
+   enter electricity meter readings, and review/verify or reject submitted
+   tenant payments. The dashboard also links to property and flat management
+   actions.
+
+9. Flat Administrator - /flat-admin
+   Lets an assigned flat administrator configure how shared flat costs are
+   split among members. This is a property/flat-level administration role and
+   is separate from the platform administrator role.
+
+
+PLATFORM ADMINISTRATOR PAGES
+
+10. Admin Dashboard - /admin
+    Shows platform overview cards and administrative records, including KYC
+    submissions awaiting review. Admins can approve or reject KYC and open
+    detailed platform reports from dashboard cards.
+
+11. Landlords and Properties - /admin/landlords
+    Lists landlord accounts and their properties/flats for platform review.
+    Admins can sort and print the inventory and inspect landlord/property
+    details.
+
+12. Rental Reports - /admin/rentals
+    Lists item rental listings and their rental requests across the platform.
+    Admins can inspect request status and print rental records.
+
+
+ROLES AT A GLANCE
+-----------------
+
+Visitor:
+- Browse and search public flat, room, and item listings.
+- Open public listing details.
+- Sign in or create an account to request rentals or use a workspace.
+
+Tenant / Member:
+- Complete KYC and request membership in a flat.
+- Review monthly bills, submit simulated payments, and print invoices/receipts.
+- Request item rentals, list items for rent, and view rental history.
+
+Landlord:
+- Manage property/flat information and tenant membership requests.
+- Review members and their payment ledgers.
+- Create monthly rent/electricity bills and verify tenant payment submissions.
+- List items for rent and approve or reject rental requests.
+
+Flat Administrator:
+- Configure member cost-splitting rules for an assigned flat.
+
+Platform Administrator:
+- Review KYC submissions.
+- Inspect platform totals, landlord/property inventory, and item-rental reports.
+- Print administrative reports.
+
+
+PAYMENT NOTE
+------------
+Rent and item-rental payment actions in this application are simulated. No
+payment gateway is connected and no real money is transferred. A landlord must
+verify a tenant's submitted flat-bill payment before the bill is recorded as
+paid.

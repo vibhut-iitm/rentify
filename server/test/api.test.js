@@ -255,6 +255,8 @@ test("seeded marketplace listing is public", async () => {
   assert.ok(listing);
   assert.equal(listing.bhkSize, "2 BHK");
   assert.equal("roomCode" in listing, false);
+  const cities = await request(app).get("/api/marketplace/cities").expect(200);
+  assert.ok(cities.body.cities.includes(listing.city));
   const detail = await request(app).get(`/api/marketplace/flats/${listing.id}`);
   assert.equal(detail.status, 200);
   assert.equal("roomCode" in detail.body.listing, false);

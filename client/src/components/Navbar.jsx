@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { LogOut, MapPin, Menu, Package, Search, UserCircle, X } from "lucide-react";
+import { LogOut, Menu, Package, Search, UserCircle, X } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import logo from "../assets/logo_rentify.png";
 import { api } from "../api";
 
-const cityOptions = ["India", "Prayagraj", "Lucknow", "Varanasi", "Kanpur", "Noida", "Delhi"];
 const bhkOptions = ["", "1 RK", "1 BHK", "2 BHK", "3 BHK", "4 BHK", "Studio", "Shared"];
 
 export default function Navbar({ user, onLogout, authPage = false }) {
@@ -12,7 +11,6 @@ export default function Navbar({ user, onLogout, authPage = false }) {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const searchValue = searchParams.get("search") || "";
-  const city = searchParams.get("city") || "";
   const bhkSize = searchParams.get("bhkSize") || "";
   const [search, setSearch] = useState(searchValue);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -85,22 +83,13 @@ export default function Navbar({ user, onLogout, authPage = false }) {
         </button>
         <div id="navbar-content" className={`navbar-center${mobileMenuOpen ? " is-open" : ""}`}>
           {isMarketplace && (
-            <>
-              <label className="location">
-                <MapPin size={17} />
-                <span><small>Renting in</small>
-                  <input aria-label="Filter by city" list="rentify-cities" value={city} placeholder="All India" onChange={(event) => updateMarketplaceParams({ city: event.target.value })} />
-                  <datalist id="rentify-cities">{cityOptions.map((option) => <option key={option} value={option} />)}</datalist>
-                </span>
-              </label>
-              <form className="search" role="search" onSubmit={(event) => { event.preventDefault(); updateMarketplaceParams({ search }); }}>
-                <select aria-label="Filter by BHK" value={bhkSize} onChange={(event) => updateMarketplaceParams({ bhkSize: event.target.value })}>
-                  {bhkOptions.map((option) => <option value={option} key={option}>{option || "All"}</option>)}
-                </select>
-                <input aria-label="Search listings" placeholder="Search listings" value={search} onChange={(event) => setSearch(event.target.value)} />
-                <button type="submit" aria-label="Search"><Search size={20} /></button>
-              </form>
-            </>
+            <form className="search" role="search" onSubmit={(event) => { event.preventDefault(); updateMarketplaceParams({ search }); }}>
+              <select aria-label="Filter by BHK" value={bhkSize} onChange={(event) => updateMarketplaceParams({ bhkSize: event.target.value })}>
+                {bhkOptions.map((option) => <option value={option} key={option}>{option || "All"}</option>)}
+              </select>
+              <input aria-label="Search listings" placeholder="Search listings" value={search} onChange={(event) => setSearch(event.target.value)} />
+              <button type="submit" aria-label="Search"><Search size={20} /></button>
+            </form>
           )}
           <nav className="workspace" aria-label="Main navigation">
             <Link to="/" onClick={closeMobileMenu}>Marketplace</Link>

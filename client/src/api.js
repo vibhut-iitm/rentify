@@ -25,11 +25,16 @@ async function sendWithRefresh(path, options = {}, setJsonContentType = true) {
     credentials: "include"
   });
   if (refreshResponse.status === 401) {
+    window.dispatchEvent(new Event("rentify:session-expired"));
     return response;
   }
+  const refreshData = await refreshResponse.json().catch(() => ({}));
   if (!refreshResponse.ok) {
-    const refreshData = await refreshResponse.json().catch(() => ({}));
     throw new Error(refreshData.error || `Refresh failed (${refreshResponse.status})`);
+  }
+  if (refreshData.success !== true) {
+    window.dispatchEvent(new Event("rentify:session-expired"));
+    return response;
   }
 
   return sendRequest(path, options, setJsonContentType);

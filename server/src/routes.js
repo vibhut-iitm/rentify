@@ -12,7 +12,6 @@ import { z } from "zod";
 import { prisma } from "./db.js";
 import {
   ACCESS_TOKEN_COOKIE_MAX_AGE_MS,
-  ACCESS_TOKEN_LIFETIME_SECONDS,
   requireAuth,
   requireRole,
   requireVerified,
@@ -78,6 +77,38 @@ const decimal = (value) => Number(value ?? 0);
 
 function httpError(message, status) {
   return Object.assign(new Error(message), { status });
+}
+
+function verifiedToken(token, secret) {
+  if (!token) return null;
+  try {
+    return jwt.verify(token, secret);
+  } catch (error) {
+    if (error instanceof jwt.JsonWebTokenError) return null;
+    throw error;
+  }
+}
+
+function sessionCookieOptions(maxAge) {
+  const production = process.env.NODE_ENV === "production";
+  return {
+    httpOnly: true,
+    sameSite: production ? "none" : "lax",
+    secure: production,
+    maxAge
+  };
+}
+
+function clearSessionCookies(res) {
+  const production = process.env.NODE_ENV === "production";
+  const options = {
+    httpOnly: true,
+    sameSite: production ? "none" : "lax",
+    secure: production,
+    path: "/"
+  };
+  res.clearCookie("accessToken", options);
+  res.clearCookie("refreshToken", options);
 }
 
 const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
@@ -239,31 +270,25 @@ router.post("/auth/login", async (req, res) => {
   if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
     return res.status(401).json({ error: "Invalid username/email or password" });
   }
-  const sameSite = process.env.NODE_ENV === "production" ? "none" : "lax";
-  res.cookie("accessToken", signAccessToken(user), {
-    httpOnly: true,
-    sameSite,
-    secure: process.env.NODE_ENV === "production",
-    maxAge: ACCESS_TOKEN_COOKIE_MAX_AGE_MS
-  });
-  res.cookie("refreshToken", signRefreshToken(user), { httpOnly: true, sameSite, secure: process.env.NODE_ENV === "production", maxAge: 7 * 24 * 60 * 60 * 1000 });
+  res.cookie("accessToken", signAccessToken(user), sessionCookieOptions(ACCESS_TOKEN_COOKIE_MAX_AGE_MS));
+  res.cookie("refreshToken", signRefreshToken(user), sessionCookieOptions(7 * 24 * 60 * 60 * 1000));
   res.json({ user: await userContext(user) });
 });
 
-router.post("/auth/refresh", (req, res) => {
-  try {
-    const payload = jwt.verify(req.cookies?.refreshToken, process.env.JWT_REFRESH_SECRET);
-    res.cookie("accessToken", jwt.sign({ sub: payload.sub }, process.env.JWT_ACCESS_SECRET, {
-      expiresIn: ACCESS_TOKEN_LIFETIME_SECONDS
-    }), {
-      httpOnly: true, sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-      secure: process.env.NODE_ENV === "production", maxAge: ACCESS_TOKEN_COOKIE_MAX_AGE_MS
-    });
-    res.json({ success: true });
-  } catch {
-    res.status(401).json({ error: "Refresh session expired" });
+router.post("/auth/refresh", asyncRoute(async (req, res) => {
+  const payload = verifiedToken(req.cookies?.refreshToken, process.env.JWT_REFRESH_SECRET);
+  if (!payload) {
+    clearSessionCookies(res);
+    return res.json({ success: false });
   }
-});
+  const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+  if (!user) {
+    clearSessionCookies(res);
+    return res.json({ success: false });
+  }
+  res.cookie("accessToken", signAccessToken(user), sessionCookieOptions(ACCESS_TOKEN_COOKIE_MAX_AGE_MS));
+  res.json({ success: true });
+}));
 
 router.post("/auth/logout", (_req, res) => {
   res.clearCookie("accessToken");
@@ -286,9 +311,24 @@ router.post("/auth/kyc-verify", requireAuth, kycUpload.single("document"), async
   res.json({ kycStatus: user.kycStatus, message: "KYC submitted for manual review" });
 });
 
-router.get("/auth/me", requireAuth, async (req, res) => {
-  res.json({ user: await userContext(req.user) });
-});
+router.get("/auth/me", asyncRoute(async (req, res) => {
+  const accessPayload = verifiedToken(req.cookies?.accessToken, process.env.JWT_ACCESS_SECRET);
+  const refreshPayload = accessPayload ? null : verifiedToken(req.cookies?.refreshToken, process.env.JWT_REFRESH_SECRET);
+  const payload = accessPayload || refreshPayload;
+  if (!payload) {
+    if (req.cookies?.accessToken || req.cookies?.refreshToken) clearSessionCookies(res);
+    return res.json({ user: null });
+  }
+  const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+  if (!user) {
+    clearSessionCookies(res);
+    return res.json({ user: null });
+  }
+  if (refreshPayload) {
+    res.cookie("accessToken", signAccessToken(user), sessionCookieOptions(ACCESS_TOKEN_COOKIE_MAX_AGE_MS));
+  }
+  res.json({ user: await userContext(user) });
+}));
 
 router.get("/admin/kyc-requests", requireAuth, requireRole("ADMIN"), async (_req, res) => {
   const users = await prisma.user.findMany({

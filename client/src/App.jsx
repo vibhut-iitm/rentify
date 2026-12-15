@@ -24,6 +24,12 @@ export default function App() {
     api("/auth/me").then((data) => setUser(data.user)).catch(() => setUser(null)).finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    const expireSession = () => setUser(null);
+    window.addEventListener("rentify:session-expired", expireSession);
+    return () => window.removeEventListener("rentify:session-expired", expireSession);
+  }, []);
+
   if (loading) return <div className="loading-screen">Loading Rentify...</div>;
 
   const isDashboardPath = location.pathname.startsWith("/admin") ||

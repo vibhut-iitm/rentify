@@ -23,8 +23,14 @@ export default function LandlordDashboard() {
   const [splitEditorOpen, setSplitEditorOpen] = useState(false);
   const [billingModal, setBillingModal] = useState(null);
   const [rentUpdateOpen, setRentUpdateOpen] = useState(false);
+  const [rentTargetFlat, setRentTargetFlat] = useState(null);
+  const [rentPickerOpen, setRentPickerOpen] = useState(false);
+  const [rentPickerFlatId, setRentPickerFlatId] = useState("");
   const [billingMessage, setBillingMessage] = useState("");
   const [error, setError] = useState("");
+  const rentableFlats = properties.flatMap((property) =>
+    property.flats.map((flat) => ({ ...flat, propertyTitle: property.title }))
+  );
 
   async function load() {
     try {
@@ -110,6 +116,27 @@ export default function LandlordDashboard() {
     setModalOpen(true);
   }
 
+  function openRentUpdate(flat) {
+    setRentTargetFlat(flat);
+    setRentUpdateOpen(true);
+  }
+
+  function openRentPicker() {
+    if (rentableFlats.length === 1) {
+      openRentUpdate(rentableFlats[0]);
+      return;
+    }
+    setRentPickerFlatId(rentableFlats[0]?.id || "");
+    setRentPickerOpen(true);
+  }
+
+  function continueRentUpdate() {
+    const flat = rentableFlats.find((item) => item.id === rentPickerFlatId);
+    if (!flat) return;
+    setRentPickerOpen(false);
+    openRentUpdate(flat);
+  }
+
   function copyCode(code) {
     navigator.clipboard?.writeText(code);
   }
@@ -121,7 +148,10 @@ export default function LandlordDashboard() {
   }
 
   async function refreshAfterRentUpdate(result) {
+    const updatedFlat = rentTargetFlat;
+    const shouldReopenFlat = Boolean(flatDetails && updatedFlat);
     setRentUpdateOpen(false);
+    setRentTargetFlat(null);
     if (result.rentRevision) {
       const currentMonthStart = `${new Date().toISOString().slice(0, 7)}-01`;
       const effectiveDate = String(result.rentRevision.effectiveDate).slice(0, 10);
@@ -131,7 +161,7 @@ export default function LandlordDashboard() {
     } else {
       setBillingMessage("Monthly rent saved.");
     }
-    await Promise.all([load(), selectedFlat ? openFlat(selectedFlat) : Promise.resolve()]);
+    await Promise.all([load(), shouldReopenFlat ? openFlat(updatedFlat) : Promise.resolve()]);
   }
 
   async function decidePayment(invoice, action) {
@@ -156,7 +186,12 @@ export default function LandlordDashboard() {
     <main className="dashboard hierarchy-dashboard">
       <div className="dashboard-heading">
         <div><span className="eyebrow">Landlord portal</span><h1>Property overview</h1></div>
-        <button className="primary-button" type="button" onClick={openCreateRoom}><Plus size={18} /> Create Room / Flat</button>
+        <div className="dashboard-heading-actions">
+          <button className="secondary-button" type="button" onClick={openRentPicker} disabled={!rentableFlats.length} title={!rentableFlats.length ? "Create a flat first" : "Update a flat's monthly rent"}>
+            <Wallet size={16} /> Update Rent
+          </button>
+          <button className="primary-button" type="button" onClick={openCreateRoom}><Plus size={18} /> Create Room / Flat</button>
+        </div>
       </div>
       {error && <div className="alert">{error}</div>}
       {billingMessage && <div className="success">{billingMessage}</div>}
@@ -207,7 +242,7 @@ export default function LandlordDashboard() {
               <div><span className="eyebrow">Flat details</span><h2>{flatDetails.flat.name}</h2></div>
               <div className="flat-billing-actions">
               <button className="secondary-button" type="button" onClick={() => { setFlatToEdit(flatDetails.flat); setModalOpen(true); }}>Edit Flat</button>
-              <button className="secondary-button" type="button" onClick={() => setRentUpdateOpen(true)}>Update Rent</button>
+              <button className="secondary-button" type="button" onClick={() => openRentUpdate(flatDetails.flat)}>Update Rent</button>
               <button className="secondary-button" type="button" onClick={() => setSplitEditorOpen(true)}>Configure Split Rules</button>
                 <button className="primary-button" type="button" onClick={() => setBillingModal(true)}>Create Monthly Invoice</button>
               </div>
@@ -289,14 +324,21 @@ export default function LandlordDashboard() {
           <div className="section-heading"><div><span className="eyebrow">Inside property</span><h2>{selectedProperty.title}</h2></div><button className="primary-button" type="button" onClick={openCreateRoom}><Plus size={16} /> Add Flat</button></div>
           <div className="flat-grid">
             {selectedProperty.flats.map((flat) => (
-              <button className="flat-card" type="button" key={flat.id} onClick={() => openFlat(flat)}>
-                <div className="flat-card-heading"><h3>{flat.name}</h3><span className="bhk-pill">{flat.bhkSize}</span></div>
-                <p>{flat.floor} · {flat.furnishing || "Furnishing not set"}</p>
-                <div className="flat-card-money"><span>Monthly Rent</span><strong>₹{flat.monthlyRent.toLocaleString("en-IN")}</strong></div>
-                <span className="late-fee-badge">Late Fee: ₹{flat.dailyLateFee}/day after {flat.gracePeriodDays} days</span>
-                <div className="room-code-row"><span>{flat.roomCode}</span><button type="button" onClick={(event) => { event.stopPropagation(); copyCode(flat.roomCode); }}><Copy size={14} /> Copy</button></div>
-                <div className="flat-badges"><span>{flat.pendingRequests} Pending</span><span>{flat.confirmedMembers} Confirmed</span><span>Unlimited capacity</span></div>
-              </button>
+              <article className="flat-card-entry" key={flat.id}>
+                <button className="flat-card" type="button" onClick={() => openFlat(flat)}>
+                  {flat.photoUrl && <img className="flat-card-photo" src={flat.photoUrl} alt={flat.name} loading="lazy" />}
+                  <div className="flat-card-heading"><h3>{flat.name}</h3><span className="bhk-pill">{flat.bhkSize}</span></div>
+                  <p>{flat.floor} · {flat.furnishing || "Furnishing not set"}</p>
+                  <div className="flat-card-money"><span>Monthly Rent</span><strong>₹{flat.monthlyRent.toLocaleString("en-IN")}</strong></div>
+                  <span className="late-fee-badge">Late Fee: ₹{flat.dailyLateFee}/day after {flat.gracePeriodDays} days</span>
+                  <div className="room-code-row"><span>{flat.roomCode}</span><span>Open details</span></div>
+                  <div className="flat-badges"><span>{flat.pendingRequests} Pending</span><span>{flat.confirmedMembers} Confirmed</span><span>Unlimited capacity</span></div>
+                </button>
+                <div className="flat-card-actions">
+                  <button className="secondary-button" type="button" onClick={() => openRentUpdate(flat)}>Update Rent</button>
+                  <button className="secondary-button" type="button" onClick={() => copyCode(flat.roomCode)}><Copy size={14} /> Copy Code</button>
+                </div>
+              </article>
             ))}
             {!selectedProperty.flats.length && <p className="empty-state">No flats in this property yet.</p>}
           </div>
@@ -358,13 +400,35 @@ export default function LandlordDashboard() {
           onCreated={refreshAfterBilling}
         />
       )}
-      {flatDetails && (
+      {(rentTargetFlat || flatDetails) && (
         <RentUpdateModal
           open={rentUpdateOpen}
-          flat={flatDetails.flat}
-          onClose={() => setRentUpdateOpen(false)}
+          flat={rentTargetFlat || flatDetails.flat}
+          onClose={() => { setRentUpdateOpen(false); setRentTargetFlat(null); }}
           onUpdated={refreshAfterRentUpdate}
         />
+      )}
+      {rentPickerOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rent-picker-title">
+          <div className="modal-panel rent-update-modal">
+            <div className="modal-header">
+              <div><span className="eyebrow">Landlord tools</span><h2 id="rent-picker-title">Choose a flat</h2></div>
+              <button className="icon-close" type="button" onClick={() => setRentPickerOpen(false)} aria-label="Close">×</button>
+            </div>
+            <form className="room-form" onSubmit={(event) => { event.preventDefault(); continueRentUpdate(); }}>
+              <label>Flat to update
+                <select value={rentPickerFlatId} onChange={(event) => setRentPickerFlatId(event.target.value)} required>
+                  {rentableFlats.map((flat) => (
+                    <option value={flat.id} key={flat.id}>
+                      {flat.propertyTitle} · {flat.name} · {flat.floor} · ₹{flat.monthlyRent.toLocaleString("en-IN")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button className="primary-button" type="submit" disabled={!rentPickerFlatId}>Continue to Update Rent</button>
+            </form>
+          </div>
+        </div>
       )}
       {splitEditorOpen && flatDetails && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">

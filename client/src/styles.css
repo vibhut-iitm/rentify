@@ -65,6 +65,8 @@ button, a { transition: .18s ease; }
 .dashboard { max-width: 1180px; margin: 0 auto; padding: 36px 28px 80px; }
 .dashboard.narrow { max-width: 760px; }
 .dashboard-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+.dashboard-heading-actions { display: flex; align-items: center; gap: 8px; }
+.dashboard-heading-actions > .primary-button, .dashboard-heading-actions > .secondary-button { width: auto; margin: 0; }
 .dashboard-heading h1 { margin: 4px 0 0; font-size: 34px; }
 .metric-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .metric-grid article { background: white; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; display: grid; gap: 7px; }
@@ -129,6 +131,10 @@ button, a { transition: .18s ease; }
 .back-button, .icon-close { border: 0; background: transparent; color: #475569; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .property-grid, .flat-grid, .member-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .property-card, .flat-card { border: 1px solid #e2e8f0; border-radius: 14px; background: white; padding: 18px; text-align: left; cursor: pointer; }
+.flat-card-entry { min-width: 0; display: grid; align-content: start; gap: 8px; }
+.flat-card-entry > .flat-card { width: 100%; }
+.flat-card-actions { display: flex; gap: 8px; }
+.flat-card-actions .secondary-button { flex: 1; width: auto; margin: 0; justify-content: center; }
 .property-card:hover, .flat-card:hover { border-color: #93c5fd; box-shadow: 0 10px 28px rgba(15,23,42,.08); }
 .property-card svg { color: #2563eb; }
 .property-card h3, .flat-card h3 { margin: 10px 0 4px; }
@@ -136,6 +142,8 @@ button, a { transition: .18s ease; }
 .property-meta { display: flex; gap: 24px; margin-top: 18px; }
 .property-meta span { display: grid; } .property-meta small { color: #64748b; }
 .flat-card-heading { display: flex; justify-content: space-between; align-items: start; }
+.flat-card-photo, .room-photo-preview { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; }
+.room-photo-preview { max-height: 240px; }
 .bhk-pill, .count-pill { background: #e0e7ff; color: #3730a3; border-radius: 999px; padding: 5px 8px; font-size: 12px; font-weight: 700; }
 .flat-card-money { display: grid; margin: 14px 0; } .flat-card-money span { color: #64748b; font-size: 12px; } .flat-card-money strong { font-size: 20px; }
 .room-code-row { display: flex; justify-content: space-between; align-items: center; border-radius: 8px; background: #f1f5f9; padding: 8px 10px; }
@@ -208,6 +216,7 @@ button, a { transition: .18s ease; }
 .tenant-room-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 18px; }
 .tenant-room-card { background: white; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px; }
 .tenant-room-header { display: flex; justify-content: space-between; } .room-icon { width: 44px; height: 44px; border-radius: 10px; background: #eff6ff; color: #2563eb; display: grid; place-items: center; }
+.tenant-flat-photo { display: block; width: 100%; height: 150px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; }
 .tenant-room-card h2 { margin: 12px 0 4px; } .tenant-room-card > p { color: #64748b; }
 .tenant-rent { display: flex; justify-content: space-between; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 12px 0; }
 .tenant-bills { margin-top: 12px; }
@@ -546,7 +555,8 @@ input, select, textarea, button { max-width: 100%; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .dashboard-heading { flex-direction: column; }
-  .dashboard-heading > .primary-button { width: 100%; }
+  .dashboard-heading-actions { width: 100%; }
+  .dashboard-heading-actions > .primary-button, .dashboard-heading-actions > .secondary-button { flex: 1; width: auto; }
   .section-heading { align-items: flex-start; }
   .section-heading h2 { font-size: 20px; }
   .listing-detail-card { padding: 18px 14px; }
@@ -606,7 +616,7 @@ input, select, textarea, button { max-width: 100%; }
 .category-ribbon button:hover { background: #eff6ff; }
 .location input { min-width: 96px; max-width: 140px; border: 0; outline: 0; padding: 2px 0; background: transparent; color: #fff; font-size: 13px; font-weight: 700; }
 .location input::placeholder { color: #cbd5e1; }
-.rental-item-listing-photo { display: block; width: 100%; height: 150px; object-fit: cover; background: #e2e8f0; }
+.rental-item-listing-photo, .flat-listing-photo { display: block; width: 100%; height: 150px; object-fit: cover; background: #e2e8f0; }
 
 .listing-card, .category-tile, .listing-detail-card, .listing-join-section, .metric-grid article, .panel, .pay-card, .flat-summary, .property-card,
 .flat-card, .member-card, .tenant-room-card, .join-room-card, .kyc-card, .kyc-request-card,

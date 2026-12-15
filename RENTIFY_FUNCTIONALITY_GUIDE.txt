@@ -95,6 +95,10 @@ Create another flat in an existing apartment:
 3. Choose the existing apartment/building and enter the flat details.
 4. Submit and copy the new room code.
 
+Flat names are normalized and unique within the same property and floor. The API
+and database reject concurrent duplicate submissions rather than creating a
+second flat.
+
 Landlord dashboard overview:
 - Summary cards show total rooms, confirmed permanent members, paid bill count/value, and pending bill count/value for the landlord's room hierarchy.
 - Select a property card to view its flats.
@@ -111,14 +115,35 @@ Review member requests:
 
 Capacity note: the interface describes member capacity as unlimited, and the room-join endpoint does not reject a request based on capacity. A capacity value is still stored in the database, but no capacity enforcement is currently applied.
 
-Create monthly bills and electricity charges:
+Update monthly rent:
+1. Open a flat's detail view and select "Update Rent".
+2. Enter a positive rent, an effective date, and an optional note.
+3. Rent changes apply to billing months beginning on or after the effective
+   date. The dashboard records the previous and new rent, effective date, note,
+   and landlord. Completed bills remain unchanged.
+
+Create monthly invoices:
 1. Open a flat's detail view. At least one tenant must be an approved permanent member.
-2. Select "Generate Monthly Bills".
-3. Choose the billing month and due date. Monthly rent comes from the flat's configured rent. Water and maintenance are optional flat-level amounts.
-4. Review the per-member preview. Rent uses configured rent-share percentages when all permanent members have valid shares totaling 100%; optional utilities use configured utility-share percentages or an equal split when no custom utility split exists.
-5. Submit. Rent and any selected fixed charges appear as pending bills in the tenant bill list and member ledger. Duplicate bill types for the same flat/month are rejected.
-6. To add electricity, select "Enter Meter Reading". The previous reading is pre-filled from the flat's latest reading (or 0) and can be edited. Enter the current reading, rate per kWh, billing month, and due date.
-7. Review the units-consumed, total-electricity, and per-member preview, then save. The reading is logged against the flat and pending electricity bills for that month are created or recalculated. A settled electricity bill cannot be revised.
+2. Select "Create Monthly Invoice", then choose the billing month and due date.
+3. The previous meter value is loaded from the last landlord-verified billing
+   cycle (or 0 when no verified reading exists). Enter a current value that is
+   not lower than the previous value.
+4. Review the preview: units consumed = current minus previous reading;
+   electricity = units consumed x INR 8; flat rent = the rent effective for the
+   billing month; total = rent plus electricity. The preview also shows each
+   member's allocated shares.
+5. Submit once. Only one invoice can be created for a flat and month. A later
+   month's invoice is blocked until every bill in the previous unverified cycle
+   has been completed.
+
+Tenant payment and landlord verification:
+1. A tenant sees the month breakdown and their allocated bill amounts.
+2. Select "Pay & submit" to record a simulated payment. The invoice changes to
+   "Awaiting verification" and is not yet considered paid.
+3. The landlord reviews the submission and selects "Verify payment". Rejection
+   returns the bills to payable status; no real funds are transferred.
+4. Once every member's bills for the month are verified, the invoice is
+   completed and its meter reading becomes the baseline for the next cycle.
 
 
 6. TENANT ROOM JOINING AND ROOM STATUS
@@ -130,7 +155,9 @@ Create monthly bills and electricity charges:
 5. The tenant sees a pending status while waiting.
 6. If approved, the tenant sees the room as a permanent membership and can view the room's rent and any bill-ledger entries available for that membership.
 7. If rejected, the tenant sees the rejected status. The backend permits a rejected request to be submitted again.
-8. For a PENDING or OVERDUE bill, select "Pay" and confirm the exact amount and bill type. The simulated payment changes its status to PAID, records the paid time and a TXN receipt reference, and removes the Pay action for that row.
+8. For a PENDING or OVERDUE invoice, select "Pay & submit". The simulated
+   payment changes its status to "Awaiting verification". The landlord must
+   verify it before it becomes PAID and receives a completed receipt.
 
 The room code connects the request to a flat; it does not automatically approve the tenant.
 
@@ -148,13 +175,15 @@ The room code connects the request to a flat; it does not automatically approve 
 8. BILLING, METER READINGS, LATE FEES, AND PAYMENT STATUS
 
 Implemented billing backend:
-- The landlord flat screen accepts manual meter readings, calculates units since the previous reading, and multiplies by the entered per-unit rate. Readings are stored against the flat, and the latest reading is used to pre-fill the next form.
-- The landlord flat screen generates monthly rent bills and optional water/maintenance bills for approved permanent members. Rent and utility charges use valid configured member shares when available, or are divided equally.
-- Electricity bills are created or updated for the selected flat/month. Paid bills are protected from being overwritten, and duplicate monthly rent generation is rejected.
+- Flat creation uses a normalized name key, a property/floor database uniqueness constraint, and a transaction lock to prevent duplicate concurrent submissions.
+- Rent revisions preserve the previous and new rent, effective date, note, and author. New monthly bills use the rent effective for their billing month; existing bills retain their saved amounts.
+- Monthly invoices calculate electricity at INR 8 per unit using the last verified meter reading. A new reading remains unverified until all members' bills for that month have been paid and landlord-verified.
+- Monthly invoice creation is serialized per flat, rejects duplicate flat/month invoices, and inserts member bill rows atomically. Future billing is blocked while an earlier meter reading remains unverified.
+- The legacy manual meter-reading route also uses the last verified reading, fixes the rate at INR 8 per unit, and refuses edits to bills already paid or awaiting verification.
 - A scheduled job runs at 00:05 Asia/Kolkata and applies the flat's daily late fee to unpaid flat-ledger bills after the due date plus grace period. Each bill is charged at most once per Asia/Kolkata calendar day; paid bills are skipped.
 - An administrator can run `POST /api/admin/run-late-fees` for a demo/manual check. In development, a landlord may trigger their own flat by including `{ "flatId": "..." }`. Repeating a trigger the same day does not charge that flat bill twice.
 - Tenant bill rows and landlord member ledgers show the base amount, accrued late fee, and resulting total.
-- The tenant's room bill list has a Pay action for PENDING and OVERDUE bills. It records a simulated payment, timestamp, TXN receipt reference, and escrow-ledger collection entry.
+- The tenant's room bill list has a Pay action for PENDING and OVERDUE invoices. It records a simulated payment submission and timestamp; the landlord must verify it before the invoice is marked paid and an escrow-ledger collection entry is recorded.
 - When all ledger bills for a flat and billing month are PAID, the backend records a simulated disbursement entry for the landlord. The landlord's paid-bill summary and member ledger read the same flat bill records, so the paid count, amount, and receipt appear there.
 - Paid bills have a downloadable A4 PDF payment/HRA receipt. The receipt includes tenant and landlord/property details, masked KYC ID, billing category/month, base amount, late fee, total, payment timestamp, and transaction reference. Only the paying tenant or owning landlord can download it.
 
@@ -178,11 +207,11 @@ The following items may be part of the product plan, but are not working end-to-
 
 10. VERIFICATION PERFORMED
 
-The current implementation has been checked with:
-- Backend tests covering marketplace filters and private room-code omission; flat-admin designation and split validation; custom rent/electricity shares; duplicate bill prevention; meter validation; payment and authorization-protected PDF receipts; simulated disbursement; late-fee grace period and same-day idempotency; plus signup and KYC review.
-- Latest backend test run: 6 tests passed, 0 failed.
-- A production frontend build.
-- Local service checks confirming the frontend on port 1122 and API health on port 5000.
+For the current rent-management change:
+- Prisma Client generation and schema validation passed.
+- The production frontend build passed.
+- Backend JavaScript syntax and Git whitespace checks passed.
+- The API integration suite was not run because its configured database points to the hosted database and the suite creates and deletes test records.
 
 These checks verify the tested flows above; they do not mean that the unfinished integrations listed in section 9 are available.
 

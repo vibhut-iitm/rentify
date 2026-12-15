@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LoaderCircle, X } from "lucide-react";
 import { api } from "../api";
 
@@ -37,6 +37,7 @@ export default function FlatBillingModal({ open, flat, members, onClose, onCreat
   const [currentReading, setCurrentReading] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const submitLock = useRef(false);
   const previousReading = Number(flat.latestMeterReading?.currentReading ?? 0);
 
   useEffect(() => {
@@ -71,13 +72,17 @@ export default function FlatBillingModal({ open, flat, members, onClose, onCreat
 
   async function submit(event) {
     event.preventDefault();
+    if (submitLock.current) return;
+    submitLock.current = true;
     setError("");
     if (!memberCount) {
       setError("Approve at least one permanent member before creating an invoice.");
+      submitLock.current = false;
       return;
     }
     if (Number(currentReading) < previousReading) {
       setError("Current reading must be greater than or equal to previous reading.");
+      submitLock.current = false;
       return;
     }
 
@@ -92,6 +97,7 @@ export default function FlatBillingModal({ open, flat, members, onClose, onCreat
       setError(requestError.message);
     } finally {
       setSaving(false);
+      submitLock.current = false;
     }
   }
 
@@ -126,7 +132,7 @@ export default function FlatBillingModal({ open, flat, members, onClose, onCreat
           <div className="form-grid">
             <label>Previous meter reading (units)
               <input value={previousReading} readOnly aria-describedby="previous-reading-note" />
-              <small id="previous-reading-note">Loaded from the latest saved reading and verified again by the server.</small>
+              <small id="previous-reading-note">Loaded from the latest completed, landlord-verified billing cycle.</small>
             </label>
             <label>Current meter reading (units)
               <input type="number" min={previousReading} step="0.01" value={currentReading} onChange={(event) => setCurrentReading(event.target.value)} required />

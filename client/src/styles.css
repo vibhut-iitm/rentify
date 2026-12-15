@@ -907,6 +907,11 @@ html, body { min-height: 100%; background: #0b1120; color: var(--text-primary); 
   background: rgba(255, 255, 255, .16);
   color: #fff;
 }
+.rent-history-table-wrap { overflow-x: auto; border: 1px solid var(--glass-border); border-radius: 12px; }
+.rent-history-table { width: 100%; min-width: 620px; border-collapse: collapse; background: var(--glass-bg); }
+.rent-history-table th, .rent-history-table td { padding: 11px 13px; border-bottom: 1px solid rgba(255, 255, 255, .16); text-align: left; color: #e2e8f0; }
+.rent-history-table th { color: #cbd5e1; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.rent-history-table tr:last-child td { border-bottom: 0; }
 
 @media (max-width: 760px) {
   .dashboard-video-background { height: 100vh; height: 100dvh; }
@@ -927,11 +932,13 @@ html, body { min-height: 100%; background: #0b1120; color: var(--text-primary); 
   .flat-card, .member-card, .tenant-room-card, .join-room-card, .kyc-card,
   .kyc-request-card, .admin-metric-card, .admin-detail-card,
   .admin-landlord-card, .admin-property-card, .rental-history-card,
-  .admin-rental-record, .modal-panel, .admin-rental-summary > span {
+  .admin-rental-record, .modal-panel, .admin-rental-summary > span,
+  .rent-history-table {
     border-color: #d1d5db !important;
     background: #fff !important;
     box-shadow: none !important;
     color: #111827 !important;
     backdrop-filter: none !important;
   }
+  .rent-history-table th, .rent-history-table td { color: #111827 !important; border-color: #d1d5db !important; }
 }

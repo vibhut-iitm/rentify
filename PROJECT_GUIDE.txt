@@ -76,8 +76,9 @@ TENANT / MEMBER PAGES
    code, and review their room membership and monthly invoices. Bills show rent
    and electricity charges, meter readings, due dates, and payment status.
    Electricity is calculated as (current reading - previous reading) x INR 8.
-   Payments are simulated; a bill is not marked paid until the landlord verifies
-   the submission. Invoices and verified receipts can be printed or downloaded.
+   Payments are simulated and require landlord verification before they are
+   marked paid. The next cycle uses the last fully verified meter reading.
+   Invoices and verified receipts can be printed or downloaded.
 
 6. My Rental History - /my-rentals
    Shows both sides of item rentals for the signed-in user: items they listed
@@ -94,9 +95,10 @@ LANDLORD / PROPERTY PAGES
 8. Landlord Dashboard - /landlord
    Lets landlords manage their properties and flats, review requests to join,
    see confirmed members, view member payment ledgers, create monthly invoices,
-   enter electricity meter readings, and review/verify or reject submitted
-   tenant payments. The dashboard also links to property and flat management
-   actions.
+   update rent with a revision history, and review/verify or reject submitted
+   tenant payments. Monthly invoices show the rent/electricity breakdown and
+   use only the last verified meter reading. The dashboard also links to
+   property and flat management actions.
 
 9. Flat Administrator - /flat-admin
    Lets an assigned flat administrator configure how shared flat costs are

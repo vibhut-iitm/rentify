@@ -458,12 +458,22 @@ test("monthly invoices use saved meter readings and require landlord payment ver
     const secondTenantSession = request.agent(app);
     await secondTenantSession.post("/api/auth/login").send({ email: secondTenantEmail, password }).expect(200);
 
-    const createdRoom = await landlordSession.post("/api/landlord/rooms").send({
-      name: "Billing Test Flat",
-      floor: "1st Floor",
-      bhkSize: "1 BHK",
-      monthlyRent: 1200
-    }).expect(201);
+    const initialRoomRequests = await Promise.all([
+      landlordSession.post("/api/landlord/rooms").send({
+        name: "Billing Test Flat",
+        floor: "1st Floor",
+        bhkSize: "1 BHK",
+        monthlyRent: 1200
+      }),
+      landlordSession.post("/api/landlord/rooms").send({
+        name: " Billing Test Flat ",
+        floor: "1st Floor",
+        bhkSize: "1 BHK",
+        monthlyRent: 1200
+      })
+    ]);
+    assert.deepEqual(initialRoomRequests.map((response) => response.status).sort(), [201, 409]);
+    const createdRoom = initialRoomRequests.find((response) => response.status === 201);
     flatId = createdRoom.body.room.id;
     const duplicateRoom = await landlordSession.post("/api/landlord/rooms").send({
       name: " Billing Test Flat ",
@@ -472,6 +482,21 @@ test("monthly invoices use saved meter readings and require landlord payment ver
       monthlyRent: 1200
     }).expect(409);
     assert.match(duplicateRoom.body.error, /already exists/i);
+    const concurrentRoomRequests = await Promise.all([
+      landlordSession.post("/api/landlord/rooms").send({
+        name: "Concurrent Billing Flat",
+        floor: "2nd Floor",
+        bhkSize: "1 BHK",
+        monthlyRent: 1200
+      }),
+      landlordSession.post("/api/landlord/rooms").send({
+        name: " Concurrent Billing Flat ",
+        floor: "2nd Floor",
+        bhkSize: "1 BHK",
+        monthlyRent: 1200
+      })
+    ]);
+    assert.deepEqual(concurrentRoomRequests.map((response) => response.status).sort(), [201, 409]);
     await tenantSession.post("/api/tenant/join-room").send({ roomCode: createdRoom.body.room.roomCode }).expect(201);
     await secondTenantSession.post("/api/tenant/join-room").send({ roomCode: createdRoom.body.room.roomCode }).expect(201);
 
@@ -534,17 +559,20 @@ test("monthly invoices use saved meter readings and require landlord payment ver
       dueDate: "2026-12-31"
     }).expect(409);
     const flatDetails = await landlordSession.get(`/api/landlord/flats/${flatId}/members`).expect(200);
-    assert.equal(flatDetails.body.flat.latestMeterReading.currentReading, 1350);
+    assert.equal(flatDetails.body.flat.latestMeterReading.currentReading, 1200);
     await landlordSession.post(`/api/landlord/flats/${flatId}/monthly-invoices`).send({
       billingMonth: "2027-01",
-      currentReading: 1200,
+      currentReading: 1400,
       dueDate: "2027-01-31"
-    }).expect(400);
+    }).expect(409);
 
     const tenantRooms = await tenantSession.get("/api/tenant/my-rooms").expect(200);
     const bills = tenantRooms.body.rooms[0].bills;
     assert.equal(bills.length, 2);
     assert.ok(bills.every((bill) => bill.status === "PENDING"));
+    assert.ok(bills.every((bill) => bill.meterReading?.previousReading === 1200));
+    assert.ok(bills.every((bill) => bill.meterReading?.currentReading === 1350));
+    assert.ok(bills.every((bill) => bill.meterReading?.rentAmount === 1200));
     const secondTenantRooms = await secondTenantSession.get("/api/tenant/my-rooms").expect(200);
     const secondTenantBills = secondTenantRooms.body.rooms[0].bills;
     assert.equal(secondTenantBills.length, 2);
@@ -594,6 +622,36 @@ test("monthly invoices use saved meter readings and require landlord payment ver
     assert.ok(tenantReceipt.body.length > 500);
     await landlordSession.get(`/api/bills/${paidRent.id}/receipt.pdf`).expect(200);
     await secondTenantSession.get(`/api/bills/${paidRent.id}/receipt.pdf`).expect(403);
+
+    await landlordSession.patch(`/api/landlord/rooms/${flatId}`).send({
+      monthlyRent: 1800,
+      rentEffectiveDate: "2027-01-01",
+      rentReason: "Annual rent review"
+    }).expect(200);
+    const rentHistory = await landlordSession.get(`/api/landlord/flats/${flatId}/members`).expect(200);
+    assert.equal(rentHistory.body.flat.rentRevisions.length, 1);
+    assert.equal(rentHistory.body.flat.rentRevisions[0].previousRent, 1200);
+    assert.equal(rentHistory.body.flat.rentRevisions[0].newRent, 1800);
+    assert.equal(rentHistory.body.flat.latestMeterReading.currentReading, 1350);
+    const historicalRentBills = await prisma.paymentLedgerBill.findMany({
+      where: { subRoomId: flatId, billingMonth: "2026-12", billType: "RENT", status: "PAID" }
+    });
+    assert.equal(historicalRentBills.reduce((sum, bill) => sum + Number(bill.baseAmount), 0), 1200);
+
+    await landlordSession.post(`/api/landlord/flats/${flatId}/monthly-invoices`).send({
+      billingMonth: "2027-01",
+      currentReading: 1340,
+      dueDate: "2027-01-31"
+    }).expect(400);
+    const nextInvoice = await landlordSession.post(`/api/landlord/flats/${flatId}/monthly-invoices`).send({
+      billingMonth: "2027-01",
+      currentReading: 1400,
+      dueDate: "2027-01-31"
+    }).expect(201);
+    assert.equal(nextInvoice.body.invoice.previousReading, 1350);
+    assert.equal(nextInvoice.body.invoice.rentAmount, 1800);
+    assert.equal(nextInvoice.body.invoice.electricityAmount, 400);
+    assert.equal(nextInvoice.body.invoice.totalAmount, 2200);
   } finally {
     if (flatId) await prisma.escrowTransaction.deleteMany({ where: { subRoomId: flatId } });
     if (landlordId) await prisma.listing.deleteMany({ where: { ownerId: landlordId } });

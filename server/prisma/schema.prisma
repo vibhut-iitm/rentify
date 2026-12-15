@@ -110,6 +110,7 @@ model User {
   roomMembers      RoomMember[]
   rentalItems      RentalItem[]
   rentalRequests   RentalRequest[]
+  rentRevisions    RentRevision[]      @relation("RentRevisionAuthor")
 }
 
 model Listing {
@@ -153,6 +154,7 @@ model SubRoom {
   dailyLateFee       Decimal             @default(0) @db.Decimal(8, 2)
   gracePeriodDays    Int                 @default(0)
   isPublishedToMarketplace Boolean       @default(true)
+  nameKey            String?
   areaSqFt           Int?
   furnishing         String?
   monthlyRent        Decimal             @default(0) @db.Decimal(10, 2)
@@ -166,6 +168,10 @@ model SubRoom {
   meterReadings      DummyMeterReading[]
   ledgerBills        PaymentLedgerBill[]
   ledgerTransactions EscrowTransaction[]
+  rentRevisions      RentRevision[]
+
+  @@unique([listingId, floor, nameKey])
+  @@index([listingId, floor])
 }
 
 model RoomMember {
@@ -184,6 +190,8 @@ model RoomMember {
   ledgerBills     PaymentLedgerBill[]
 
   @@unique([subRoomId, userId])
+  @@index([userId, status, isPermanent])
+  @@index([subRoomId, status, isPermanent])
 }
 
 model Membership {
@@ -213,10 +221,29 @@ model DummyMeterReading {
   currentReading  Decimal  @db.Decimal(10, 2)
   unitsConsumed   Decimal  @db.Decimal(10, 2)
   ratePerUnit     Decimal  @db.Decimal(6, 2)
+  flatRentAmount  Decimal  @default(0) @db.Decimal(10, 2)
   calculatedCost  Decimal  @db.Decimal(10, 2)
   billingMonth    String
   sourceType      String   @default("DUMMY_SEED")
+  isVerified      Boolean  @default(true)
   recordedAt      DateTime @default(now())
+
+  @@index([subRoomId, isVerified, recordedAt])
+}
+
+model RentRevision {
+  id            String   @id @default(uuid())
+  subRoomId     String
+  subRoom       SubRoom  @relation(fields: [subRoomId], references: [id], onDelete: Cascade)
+  previousRent  Decimal  @db.Decimal(10, 2)
+  newRent       Decimal  @db.Decimal(10, 2)
+  effectiveDate DateTime @db.Date
+  reason        String?
+  changedById   String?
+  changedBy     User?    @relation("RentRevisionAuthor", fields: [changedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  @@index([subRoomId, effectiveDate])
 }
 
 model MonthlyMasterBill {
@@ -299,6 +326,7 @@ model PaymentLedgerBill {
 
   @@unique([subRoomId, memberId, billType, billingMonth])
   @@index([status, dueDate])
+  @@index([subRoomId, billingMonth, status])
 }
 
 model RentalItem {

@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Building2, Copy, Plus, Users, Wallet } from "lucide-react";
 import { api, downloadFile } from "../api";
 import CreateRoomModal from "../components/CreateRoomModal";
 import FlatBillingModal from "../components/FlatBillingModal";
+import RentUpdateModal from "../components/RentUpdateModal";
 import FlatSplitEditor from "../components/FlatSplitEditor";
 
 export default function LandlordDashboard() {
@@ -10,6 +11,8 @@ export default function LandlordDashboard() {
   const [properties, setProperties] = useState([]);
   const [paymentVerifications, setPaymentVerifications] = useState([]);
   const [processingVerification, setProcessingVerification] = useState(null);
+  const [processingMembership, setProcessingMembership] = useState(null);
+  const membershipDecisionLock = useRef(false);
   const [selectedProperty, setSelectedProperty] = useState(null);
   const [selectedFlat, setSelectedFlat] = useState(null);
   const [flatDetails, setFlatDetails] = useState(null);
@@ -19,6 +22,7 @@ export default function LandlordDashboard() {
   const [flatToEdit, setFlatToEdit] = useState(null);
   const [splitEditorOpen, setSplitEditorOpen] = useState(false);
   const [billingModal, setBillingModal] = useState(null);
+  const [rentUpdateOpen, setRentUpdateOpen] = useState(false);
   const [billingMessage, setBillingMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -53,6 +57,9 @@ export default function LandlordDashboard() {
   }
 
   async function decide(membershipId, action) {
+    if (membershipDecisionLock.current) return;
+    membershipDecisionLock.current = true;
+    setProcessingMembership(membershipId);
     try {
       await api(`/landlord/memberships/${membershipId}/decision`, {
         method: "PATCH",
@@ -62,6 +69,9 @@ export default function LandlordDashboard() {
       await load();
     } catch (requestError) {
       setError(requestError.message);
+    } finally {
+      membershipDecisionLock.current = false;
+      setProcessingMembership(null);
     }
   }
 
@@ -107,6 +117,20 @@ export default function LandlordDashboard() {
   async function refreshAfterBilling(result) {
     setBillingModal(null);
     setBillingMessage(result.message);
+    await Promise.all([load(), selectedFlat ? openFlat(selectedFlat) : Promise.resolve()]);
+  }
+
+  async function refreshAfterRentUpdate(result) {
+    setRentUpdateOpen(false);
+    if (result.rentRevision) {
+      const currentMonthStart = `${new Date().toISOString().slice(0, 7)}-01`;
+      const effectiveDate = String(result.rentRevision.effectiveDate).slice(0, 10);
+      setBillingMessage(effectiveDate <= currentMonthStart
+        ? `Monthly rent updated to ₹${Number(result.rentRevision.newRent).toLocaleString("en-IN")}. Completed bills were not changed.`
+        : `Rent of ₹${Number(result.rentRevision.newRent).toLocaleString("en-IN")} is scheduled from ${new Date(`${effectiveDate}T00:00:00`).toLocaleDateString("en-IN")}.`);
+    } else {
+      setBillingMessage("Monthly rent saved.");
+    }
     await Promise.all([load(), selectedFlat ? openFlat(selectedFlat) : Promise.resolve()]);
   }
 
@@ -183,6 +207,7 @@ export default function LandlordDashboard() {
               <div><span className="eyebrow">Flat details</span><h2>{flatDetails.flat.name}</h2></div>
               <div className="flat-billing-actions">
               <button className="secondary-button" type="button" onClick={() => { setFlatToEdit(flatDetails.flat); setModalOpen(true); }}>Edit Flat</button>
+              <button className="secondary-button" type="button" onClick={() => setRentUpdateOpen(true)}>Update Rent</button>
               <button className="secondary-button" type="button" onClick={() => setSplitEditorOpen(true)}>Configure Split Rules</button>
                 <button className="primary-button" type="button" onClick={() => setBillingModal(true)}>Create Monthly Invoice</button>
               </div>
@@ -197,6 +222,28 @@ export default function LandlordDashboard() {
             </div>
           </div>
 
+          <section className="member-section rent-history-section">
+            <div className="section-heading"><h2>Rent Revision History</h2><span className="count-pill">{flatDetails.flat.rentRevisions.length}</span></div>
+            {flatDetails.flat.rentRevisions.length ? (
+              <div className="rent-history-table-wrap">
+                <table className="rent-history-table">
+                  <thead><tr><th>Effective date</th><th>Previous rent</th><th>New rent</th><th>Reason / note</th><th>Updated by</th></tr></thead>
+                  <tbody>
+                    {flatDetails.flat.rentRevisions.map((revision) => (
+                      <tr key={revision.id}>
+                        <td>{new Date(revision.effectiveDate).toLocaleDateString("en-IN")}</td>
+                        <td>₹{revision.previousRent.toLocaleString("en-IN")}</td>
+                        <td>₹{revision.newRent.toLocaleString("en-IN")}</td>
+                        <td>{revision.reason || "—"}</td>
+                        <td>{revision.changedBy}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="empty-state">No rent revisions have been recorded.</p>}
+          </section>
+
           <section className="member-section">
             <div className="section-heading"><h2>Pending Join Requests</h2><span className="count-pill">{flatDetails.pendingRequests.length}</span></div>
             <div className="member-grid">
@@ -205,8 +252,10 @@ export default function LandlordDashboard() {
                   <h3>{member.fullName}</h3><p>{member.email}</p><p>{member.phone}</p>
                   <small>Requested {new Date(member.requestedAt).toLocaleString("en-IN")}</small>
                   <div className="member-actions">
-                    <button type="button" className="approve-button" onClick={() => decide(member.id, "APPROVE")}>Approve — Make Permanent</button>
-                    <button type="button" className="reject-button" onClick={() => decide(member.id, "REJECT")}>Reject</button>
+                    <button type="button" className="approve-button" disabled={processingMembership !== null} onClick={() => decide(member.id, "APPROVE")}>
+                      {processingMembership === member.id ? "Saving..." : "Approve — Make Permanent"}
+                    </button>
+                    <button type="button" className="reject-button" disabled={processingMembership !== null} onClick={() => decide(member.id, "REJECT")}>Reject</button>
                   </div>
                 </article>
               ))}
@@ -307,6 +356,14 @@ export default function LandlordDashboard() {
           members={flatDetails.confirmedMembers}
           onClose={() => setBillingModal(null)}
           onCreated={refreshAfterBilling}
+        />
+      )}
+      {flatDetails && (
+        <RentUpdateModal
+          open={rentUpdateOpen}
+          flat={flatDetails.flat}
+          onClose={() => setRentUpdateOpen(false)}
+          onUpdated={refreshAfterRentUpdate}
         />
       )}
       {splitEditorOpen && flatDetails && (

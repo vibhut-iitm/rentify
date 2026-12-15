@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Building2, CheckCircle2, CreditCard, Download, FileText, LoaderCircle, Send, ShieldCheck } from "lucide-react";
 import { api, downloadFile } from "../api";
 
@@ -11,6 +11,7 @@ function groupBillsByMonth(bills) {
   return [...grouped.entries()].map(([month, monthBills]) => ({
     month,
     bills: monthBills,
+    meterReading: monthBills.find((bill) => bill.meterReading)?.meterReading || null,
     total: monthBills.reduce((sum, bill) => sum + bill.amount, 0),
     status: monthBills.every((bill) => bill.status === "PAID")
       ? "PAID"
@@ -102,6 +103,8 @@ function TenantRooms() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [payingBillId, setPayingBillId] = useState(null);
+  const [joining, setJoining] = useState(false);
+  const joinLock = useRef(false);
 
   async function load() {
     try {
@@ -115,6 +118,9 @@ function TenantRooms() {
 
   async function joinRoom(event) {
     event.preventDefault();
+    if (joinLock.current) return;
+    joinLock.current = true;
+    setJoining(true);
     setError("");
     setMessage("");
     try {
@@ -127,6 +133,9 @@ function TenantRooms() {
       await load();
     } catch (requestError) {
       setError(requestError.message);
+    } finally {
+      joinLock.current = false;
+      setJoining(false);
     }
   }
 
@@ -184,7 +193,7 @@ function TenantRooms() {
         <div><span className="eyebrow">Join by code</span><h2>Enter Landlord Room Code</h2><p>Use the code copied from your landlord or property card.</p></div>
         <form onSubmit={joinRoom}>
           <input value={roomCode} onChange={(event) => setRoomCode(event.target.value)} placeholder="RNT-4829" required />
-          <button className="primary-button" type="submit"><Send size={16} /> Send Join Request</button>
+          <button className="primary-button" type="submit" disabled={joining}><Send size={16} /> {joining ? "Sending..." : "Send Join Request"}</button>
         </form>
       </section>
 
@@ -213,6 +222,13 @@ function TenantRooms() {
                       {invoice.bills.map((bill) => (
                         <small key={bill.id}>{bill.billType}: ₹{bill.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}{bill.lateFeeAccrued > 0 ? ` (includes ₹${bill.lateFeeAccrued.toLocaleString("en-IN")} late fee)` : ""}</small>
                       ))}
+                      {invoice.meterReading && (
+                        <>
+                          <small>Flat rent: ₹{invoice.meterReading.rentAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</small>
+                          <small>Meter: {invoice.meterReading.previousReading.toLocaleString("en-IN")} → {invoice.meterReading.currentReading.toLocaleString("en-IN")} = {invoice.meterReading.unitsConsumed.toLocaleString("en-IN")} units</small>
+                          <small>Electricity: {invoice.meterReading.unitsConsumed.toLocaleString("en-IN")} × ₹{invoice.meterReading.ratePerUnit.toLocaleString("en-IN")} = ₹{invoice.meterReading.electricityAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</small>
+                        </>
+                      )}
                       {submittedAt && invoice.status === "AWAITING_VERIFICATION" && <small>Submitted {new Date(submittedAt).toLocaleString("en-IN")}</small>}
                       {invoice.bills[0]?.receiptRef && <small>Receipt: {invoice.bills[0].receiptRef}</small>}
                       {invoice.status === "PAID" && invoice.bills[0]?.paidAt && <small>Verified {new Date(invoice.bills[0].paidAt).toLocaleString("en-IN")}</small>}
